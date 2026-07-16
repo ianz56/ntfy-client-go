@@ -94,6 +94,10 @@
         <label>Topic</label>
         <input type="text" id="topic" placeholder="e.g. my-topic">
     </div>
+    <div class="form-group" style="margin-top:12px; display:flex; align-items:center; gap:8px;">
+        <input type="checkbox" id="startupToggle" style="width:auto; margin:0;" onchange="toggleStartup(this.checked)">
+        <label for="startupToggle" style="margin:0; cursor:pointer;">Run automatically when Windows starts</label>
+    </div>
 
     <div class="actions">
         <button onclick="addTopic()" class="primary">Add Topic</button>
@@ -109,6 +113,10 @@
                 const raw = await window.goLoadConfigs();
                 configs = JSON.parse(raw);
                 renderList();
+                
+                // Fetch startup state
+                const isRegistered = await window.goIsStartupRegistered();
+                document.getElementById("startupToggle").checked = isRegistered;
             } catch(e) {
                 console.error(e);
             }
@@ -144,6 +152,10 @@
         function deleteItem(index) {
             configs.splice(index, 1);
             renderList();
+        }
+
+        async function toggleStartup(checked) {
+            await window.goToggleStartup(checked);
         }
 
         function saveAndApply() {

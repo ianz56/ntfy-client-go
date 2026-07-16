@@ -142,6 +142,20 @@ func openSettingsWindow() {
 		}
 	})
 
+	w.Bind("goIsStartupRegistered", func() bool {
+		return IsAutoRunRegistered()
+	})
+
+	w.Bind("goToggleStartup", func(enable bool) bool {
+		var err error
+		if enable {
+			err = SaveConfigAndSetupAutoRun()
+		} else {
+			err = RemoveAutoRun()
+		}
+		return err == nil
+	})
+
 	w.Run()
 }
 
