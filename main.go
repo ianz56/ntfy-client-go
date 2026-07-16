@@ -71,9 +71,20 @@ func loadConfig() ([]SubscriptionConfig, error) {
 	if err != nil {
 		return nil, err
 	}
+	
+	// If the file exists but has no data, return empty slice instead of throwing error
+	if len(data) == 0 {
+		return []SubscriptionConfig{}, nil
+	}
+
 	var configs []SubscriptionConfig
 	err = json.Unmarshal(data, &configs)
-	return configs, err
+	if err != nil {
+		// Log parsing errors but return empty array to prevent crashing UI
+		log.Printf("Warning: Failed to parse config.json: %v", err)
+		return []SubscriptionConfig{}, nil
+	}
+	return configs, nil
 }
 
 // startSubscriptions starts all subscriptions listed in the configuration file
