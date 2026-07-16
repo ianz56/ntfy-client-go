@@ -12,6 +12,7 @@ icon.jpg
 # Go build files
 /ntfy-client
 /ntfy-client-go
+*.syso
 
 # OS generated files
 .DS_Store
