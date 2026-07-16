@@ -9,8 +9,10 @@ import (
 	"io/ioutil"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/abemedia/go-webview"
 	_ "github.com/abemedia/go-webview/embedded"
@@ -29,6 +31,7 @@ type SubscriptionConfig struct {
 }
 
 const configFilename = "config.json"
+
 var (
 	activeSubscriptions = make(map[string]context.CancelFunc)
 	subMutex            sync.Mutex
@@ -93,7 +96,6 @@ func startSubscriptions() {
 		activeSubscriptions[key] = cancel
 
 		go func(c SubscriptionConfig, runCtx context.Context) {
-			// Connect to ntfy stream
 			err := SubscribeWithContext(runCtx, c.Server, c.Topic, func(msg NtfyMessage) {
 				title := msg.Title
 				if title == "" {
@@ -108,9 +110,9 @@ func startSubscriptions() {
 	}
 }
 
-// openSettingsWindow spawns the webview window for settings
+// openSettingsWindow spawns the webview window for settings (independent UI mode)
 func openSettingsWindow() {
-	w := webview.New(false) // debug set to false
+	w := webview.New(false)
 	if w == nil {
 		log.Println("Failed to create webview window")
 		return
@@ -121,7 +123,6 @@ func openSettingsWindow() {
 	w.SetSize(420, 440, webview.HintNone)
 	w.SetHtml(settingsHtml)
 
-	// Bind helper functions to load/save configurations
 	w.Bind("goLoadConfigs", func() (string, error) {
 		configs, err := loadConfig()
 		if err != nil {
@@ -137,11 +138,6 @@ func openSettingsWindow() {
 		if err := json.Unmarshal([]byte(jsonStr), &configs); err == nil {
 			bytes, _ := json.MarshalIndent(configs, "", "  ")
 			_ = ioutil.WriteFile(cfgPath, bytes, 0644)
-			
-			// Reload immediately
-			startSubscriptions()
-			
-			// Auto close webview
 			w.Terminate()
 		}
 	})
@@ -149,10 +145,51 @@ func openSettingsWindow() {
 	w.Run()
 }
 
+// watchConfig changes to reload subscriptions dynamically
+func watchConfig() {
+	var lastModTime time.Time
+	cfgPath := getConfigPath()
+
+	// Initialize the modification time
+	if info, err := os.Stat(cfgPath); err == nil {
+		lastModTime = info.ModTime()
+	}
+
+	for {
+		time.Sleep(3 * time.Second)
+		info, err := os.Stat(cfgPath)
+		if err != nil {
+			continue
+		}
+		if info.ModTime().After(lastModTime) {
+			lastModTime = info.ModTime()
+			log.Println("Configuration change detected, reloading subscriptions...")
+			startSubscriptions()
+		}
+	}
+}
+
+func openSettingsSubprocess() {
+	exePath, err := os.Executable()
+	if err != nil {
+		return
+	}
+	// Spawn the executable with -ui-mode to run on main thread independently
+	cmd := exec.Command(exePath, "-ui-mode")
+	_ = cmd.Start()
+}
+
 func main() {
 	setupAutoRun := flag.Bool("autorun", false, "Set application to run automatically on Windows startup")
 	removeAutoRun := flag.Bool("no-autorun", false, "Remove application from Windows startup")
+	uiMode := flag.Bool("ui-mode", false, "Internal flag to run WebView settings window independently")
 	flag.Parse()
+
+	if *uiMode {
+		// Run only UI settings and exit
+		openSettingsWindow()
+		return
+	}
 
 	if *removeAutoRun {
 		err := RemoveAutoRun()
@@ -174,6 +211,9 @@ func main() {
 	// Start subscription processes
 	startSubscriptions()
 
+	// Start monitoring configuration file updates in a background thread
+	go watchConfig()
+
 	// Setup Tray Icon Menu
 	tray := systray.New()
 	tray.SetIcon(iconBytes)
@@ -181,8 +221,7 @@ func main() {
 
 	menu := systray.NewMenu()
 	menu.Add("Settings", func() {
-		// Launch settings in a goroutine so it doesn't block the tray loop
-		go openSettingsWindow()
+		openSettingsSubprocess()
 	})
 	menu.Add("---", nil)
 	menu.Add("Exit", func() {
