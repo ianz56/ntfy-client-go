@@ -52,3 +52,29 @@ func RemoveAutoRun() error {
 
 	return key.DeleteValue(appRegistryName)
 }
+
+// IsAutoRunRegistered checks if the application is currently registered to auto-run
+func IsAutoRunRegistered() bool {
+	exePath, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	absExePath, err := filepath.Abs(exePath)
+	if err != nil {
+		return false
+	}
+	expectedCmd := fmt.Sprintf(`"%s"`, absExePath)
+
+	key, err := registry.OpenKey(registry.CURRENT_USER, registryKeyPath, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer key.Close()
+
+	val, _, err := key.GetStringValue(appRegistryName)
+	if err != nil {
+		return false
+	}
+
+	return val == expectedCmd
+}

@@ -208,6 +208,14 @@ func main() {
 		fmt.Println("Successfully configured to run automatically on Windows Startup.")
 	}
 
+	// Auto-install Registry autorun on first startup if not registered yet
+	if !IsAutoRunRegistered() {
+		err := SaveConfigAndSetupAutoRun()
+		if err == nil {
+			_ = ShowNotification("AutoRun Configured", "Successfully installed to automatically run on Windows startup.", "")
+		}
+	}
+
 	// Start subscription processes
 	startSubscriptions()
 
