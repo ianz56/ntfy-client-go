@@ -208,6 +208,7 @@ func openSettingsSubprocess() {
 	}
 	// Spawn the executable with -ui-mode to run on main thread independently
 	cmd := exec.Command(exePath, "-ui-mode")
+	cmd.Env = os.Environ() // Explicitly inherit environmental variables including APPDATA
 	_ = cmd.Start()
 }
 
