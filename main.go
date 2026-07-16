@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/ioutil"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,12 @@ import (
 	_ "github.com/abemedia/go-webview/embedded"
 	"github.com/gogpu/systray"
 )
+
+// netListenSingleInstance binds to a local port to act as single-instance lock
+func netListenSingleInstance() (net.Listener, error) {
+	// Listen on port 48992 local loopback
+	return net.Listen("tcp", "127.0.0.1:48992")
+}
 
 //go:embed icon.png
 var iconBytes []byte
@@ -214,6 +221,17 @@ func main() {
 		return
 	}
 
+	// Use TCP port binding lock to prevent multiple daemon instances on Windows.
+	// This also acts as a bridge: if the port is already taken, we know a daemon is running,
+	// so the double-clicked instance will just open the Settings window and exit!
+	importNet, err := netListenSingleInstance()
+	if err != nil {
+		// Daemon is already running! Open settings GUI subprocess and exit.
+		openSettingsSubprocess()
+		return
+	}
+	defer importNet.Close()
+
 	if *setupAutoRun {
 		err := SaveConfigAndSetupAutoRun()
 		if err != nil {
@@ -234,7 +252,7 @@ func main() {
 	startSubscriptions()
 
 	// Show startup notification informing user the application is running in System Tray
-	err := ShowNotification("ntfy Client Active", "The client is running silently in the System Tray. Right-click the bell icon to configure topics.", "")
+	err = ShowNotification("ntfy Client Active", "The client is running silently in the System Tray. Right-click the bell icon to configure topics.", "")
 	if err != nil {
 		log.Printf("Warning: Failed to show startup notification: %v", err)
 	}
