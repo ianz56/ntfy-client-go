@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <style>
+        body {
+            font-family: 'Segoe UI', -apple-system, sans-serif;
+            background: #121212;
+            color: #e0e0e0;
+            margin: 0;
+            padding: 16px;
+            user-select: none;
+            overflow: hidden;
+        }
+        h2 { font-weight: 500; margin-top: 0; font-size: 18px; color: #ffffff; }
+        .list-container {
+            height: 140px;
+            overflow-y: auto;
+            border: 1px solid #333;
+            border-radius: 4px;
+            margin-bottom: 12px;
+            background: #1e1e1e;
+        }
+        .item {
+            padding: 8px 12px;
+            border-bottom: 1px solid #2a2a2a;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .item:last-child { border-bottom: none; }
+        .btn-delete {
+            background: #d32f2f;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            padding: 4px 8px;
+            cursor: pointer;
+            font-size: 11px;
+        }
+        .btn-delete:hover { background: #f44336; }
+        .form-group {
+            margin-bottom: 8px;
+        }
+        label { display: block; font-size: 11px; margin-bottom: 4px; color: #aaa; }
+        input {
+            width: 100%;
+            padding: 6px 8px;
+            background: #2a2a2a;
+            border: 1px solid #444;
+            color: white;
+            box-sizing: border-box;
+            border-radius: 4px;
+            font-size: 13px;
+        }
+        input:focus {
+            border-color: #1a73e8;
+            outline: none;
+        }
+        .actions {
+            display: flex;
+            gap: 8px;
+            justify-content: flex-end;
+            margin-top: 14px;
+        }
+        button {
+            border: none;
+            padding: 6px 14px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 500;
+        }
+        button.primary {
+            background: #1a73e8;
+            color: white;
+        }
+        button.primary:hover { background: #1557b0; }
+        button.success {
+            background: #2e7d32;
+            color: white;
+        }
+        button.success:hover { background: #388e3c; }
+    </style>
+</head>
+<body>
+    <h2>ntfy Client Settings</h2>
+    <div class="list-container" id="list"></div>
+    
+    <div class="form-group">
+        <label>Server URL</label>
+        <input type="text" id="server" value="https://ntfy.sh">
+    </div>
+    <div class="form-group">
+        <label>Topic</label>
+        <input type="text" id="topic" placeholder="e.g. my-topic">
+    </div>
+
+    <div class="actions">
+        <button onclick="addTopic()" class="primary">Add Topic</button>
+        <button onclick="saveAndApply()" class="success">Save & Apply</button>
+    </div>
+
+    <script>
+        let configs = [];
+
+        window.onload = async () => {
+            try {
+                // Fetch existing configs from Go side
+                const raw = await window.goLoadConfigs();
+                configs = JSON.parse(raw);
+                renderList();
+            } catch(e) {
+                console.error(e);
+            }
+        };
+
+        function renderList() {
+            const list = document.getElementById("list");
+            list.innerHTML = "";
+            configs.forEach((item, index) => {
+                const div = document.createElement("div");
+                div.className = "item";
+                div.innerHTML = `
+                    <div>
+                        <strong style="font-size:13px;">${item.topic}</strong><br>
+                        <span style="font-size:10px;color:#aaa">${item.server}</span>
+                    </div>
+                    <button class="btn-delete" onclick="deleteItem(${index})">Remove</button>
+                `;
+                list.appendChild(div);
+            });
+        }
+
+        function addTopic() {
+            const server = document.getElementById("server").value.trim();
+            const topic = document.getElementById("topic").value.trim();
+            if(!topic) return;
+
+            configs.push({ server, topic });
+            document.getElementById("topic").value = "";
+            renderList();
+        }
+
+        function deleteItem(index) {
+            configs.splice(index, 1);
+            renderList();
+        }
+
+        function saveAndApply() {
+            window.goSaveConfigs(JSON.stringify(configs));
+        }
+    </script>
+</body>
+</html>

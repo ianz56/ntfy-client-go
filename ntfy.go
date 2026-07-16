@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -20,10 +21,16 @@ type NtfyMessage struct {
 	Click    string   `json:"click"`
 }
 
-// Subscribe listens to the given ntfy topic and invokes a handler callback for each message
-func Subscribe(server, topic string, handler func(NtfyMessage)) error {
+// SubscribeWithContext listens to the given ntfy topic and handles cancellations using context
+func SubscribeWithContext(ctx context.Context, server, topic string, handler func(NtfyMessage)) error {
 	url := fmt.Sprintf("%s/%s/json", server, topic)
-	resp, err := http.Get(url)
+	
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return err
+	}
+
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err
 	}
@@ -34,23 +41,37 @@ func Subscribe(server, topic string, handler func(NtfyMessage)) error {
 	}
 
 	scanner := bufio.NewScanner(resp.Body)
-	for scanner.Scan() {
-		line := scanner.Bytes()
-		if len(line) == 0 {
-			continue
-		}
+	
+	// Create channel to read scanner input to respect ctx cancellation
+	lines := make(chan []byte)
+	errs := make(chan error, 1)
 
-		var msg NtfyMessage
-		if err := json.Unmarshal(line, &msg); err != nil {
-			// Skip or log parsing errors for keep-alive comments or malformed lines
-			continue
+	go func() {
+		for scanner.Scan() {
+			lines <- scanner.Bytes()
 		}
+		errs <- scanner.Err()
+	}()
 
-		// ntfy sends "open" and "keepalive" events which do not contain user messages
-		if msg.Event == "message" {
-			handler(msg)
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-errs:
+			return err
+		case line := <-lines:
+			if len(line) == 0 {
+				continue
+			}
+
+			var msg NtfyMessage
+			if err := json.Unmarshal(line, &msg); err != nil {
+				continue
+			}
+
+			if msg.Event == "message" {
+				handler(msg)
+			}
 		}
 	}
-
-	return scanner.Err()
 }

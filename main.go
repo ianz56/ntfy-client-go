@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"flag"
@@ -9,11 +10,18 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
+
+	"github.com/abemedia/go-webview"
+	_ "github.com/abemedia/go-webview/embedded"
 	"github.com/gogpu/systray"
 )
 
 //go:embed icon.png
 var iconBytes []byte
+
+//go:embed settings_ui.html
+var settingsHtml string
 
 type SubscriptionConfig struct {
 	Server string `json:"server"`
@@ -21,28 +29,31 @@ type SubscriptionConfig struct {
 }
 
 const configFilename = "config.json"
+var (
+	activeSubscriptions = make(map[string]context.CancelFunc)
+	subMutex            sync.Mutex
+)
 
-// loadConfig loads configs from config.json or creates a default one
-func loadConfig() ([]SubscriptionConfig, error) {
-	// Locate Windows AppData directory
+// getConfigPath gets the standard AppData config file path
+func getConfigPath() string {
 	appData := os.Getenv("APPDATA")
 	if appData == "" {
-		appData = os.Getenv("USERPROFILE") // Fallback
+		appData = os.Getenv("USERPROFILE")
 	}
 	appDir := filepath.Join(appData, "ntfy-client")
 	_ = os.MkdirAll(appDir, 0755)
+	return filepath.Join(appDir, configFilename)
+}
 
-	cfgPath := filepath.Join(appDir, configFilename)
-
+// loadConfig reads the config list from disk
+func loadConfig() ([]SubscriptionConfig, error) {
+	cfgPath := getConfigPath()
 	if _, err := os.Stat(cfgPath); os.IsNotExist(err) {
 		defaultConfig := []SubscriptionConfig{
 			{Server: "https://ntfy.sh", Topic: "put-your-topic-here"},
 		}
 		data, _ := json.MarshalIndent(defaultConfig, "", "  ")
 		_ = ioutil.WriteFile(cfgPath, data, 0644)
-		
-		// Send user notification letting them know the file was created and where
-		_ = ShowNotification("Config Created", fmt.Sprintf("Please edit config at AppData: %s", cfgPath), "")
 		return defaultConfig, nil
 	}
 
@@ -53,6 +64,89 @@ func loadConfig() ([]SubscriptionConfig, error) {
 	var configs []SubscriptionConfig
 	err = json.Unmarshal(data, &configs)
 	return configs, err
+}
+
+// startSubscriptions starts all subscriptions listed in the configuration file
+func startSubscriptions() {
+	subMutex.Lock()
+	defer subMutex.Unlock()
+
+	// Stop all active subscriptions first
+	for key, cancel := range activeSubscriptions {
+		cancel()
+		delete(activeSubscriptions, key)
+	}
+
+	configs, err := loadConfig()
+	if err != nil {
+		log.Printf("Failed to load config for subscriptions: %v", err)
+		return
+	}
+
+	for _, cfg := range configs {
+		if cfg.Topic == "" || cfg.Topic == "put-your-topic-here" {
+			continue
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		key := fmt.Sprintf("%s/%s", cfg.Server, cfg.Topic)
+		activeSubscriptions[key] = cancel
+
+		go func(c SubscriptionConfig, runCtx context.Context) {
+			// Connect to ntfy stream
+			err := SubscribeWithContext(runCtx, c.Server, c.Topic, func(msg NtfyMessage) {
+				title := msg.Title
+				if title == "" {
+					title = fmt.Sprintf("ntfy: %s", msg.Topic)
+				}
+				_ = ShowNotification(title, msg.Message, msg.Click)
+			})
+			if err != nil {
+				log.Printf("Subscription to %s failed: %v", key, err)
+			}
+		}(cfg, ctx)
+	}
+}
+
+// openSettingsWindow spawns the webview window for settings
+func openSettingsWindow() {
+	w := webview.New(false) // debug set to false
+	if w == nil {
+		log.Println("Failed to create webview window")
+		return
+	}
+	defer w.Destroy()
+
+	w.SetTitle("ntfy Client Settings")
+	w.SetSize(420, 440, webview.HintNone)
+	w.SetHtml(settingsHtml)
+
+	// Bind helper functions to load/save configurations
+	w.Bind("goLoadConfigs", func() (string, error) {
+		configs, err := loadConfig()
+		if err != nil {
+			return "[]", nil
+		}
+		bytes, _ := json.Marshal(configs)
+		return string(bytes), nil
+	})
+
+	w.Bind("goSaveConfigs", func(jsonStr string) {
+		cfgPath := getConfigPath()
+		var configs []SubscriptionConfig
+		if err := json.Unmarshal([]byte(jsonStr), &configs); err == nil {
+			bytes, _ := json.MarshalIndent(configs, "", "  ")
+			_ = ioutil.WriteFile(cfgPath, bytes, 0644)
+			
+			// Reload immediately
+			startSubscriptions()
+			
+			// Auto close webview
+			w.Terminate()
+		}
+	})
+
+	w.Run()
 }
 
 func main() {
@@ -77,53 +171,19 @@ func main() {
 		fmt.Println("Successfully configured to run automatically on Windows Startup.")
 	}
 
-	configs, err := loadConfig()
-	if err != nil {
-		log.Fatalf("Failed to load config: %v", err)
-	}
+	// Start subscription processes
+	startSubscriptions()
 
-	// Spawn a subscriber goroutine for each topic/server
-	for _, cfg := range configs {
-		if cfg.Topic == "" || cfg.Topic == "put-your-topic-here" {
-			continue
-		}
-		go func(c SubscriptionConfig) {
-			err := Subscribe(c.Server, c.Topic, func(msg NtfyMessage) {
-				fmt.Printf("[%s] %s: %s\n", msg.Topic, msg.Title, msg.Message)
-				title := msg.Title
-				if title == "" {
-					title = fmt.Sprintf("ntfy: %s", msg.Topic)
-				}
-				
-				err := ShowNotification(title, msg.Message, msg.Click)
-				if err != nil {
-					log.Printf("Error showing notification: %v", err)
-				}
-			})
-			if err != nil {
-				log.Printf("Subscription to %s/%s failed: %v", c.Server, c.Topic, err)
-			}
-		}(cfg)
-	}
-
-	// Initialize and run System Tray Menu
+	// Setup Tray Icon Menu
 	tray := systray.New()
 	tray.SetIcon(iconBytes)
 	tray.SetTooltip("ntfy Client Manager")
 
 	menu := systray.NewMenu()
-
-	menu.Add("Active Subscriptions:", func() {})
-	menu.Add("---", nil)
-
-	for _, cfg := range configs {
-		if cfg.Topic == "" || cfg.Topic == "put-your-topic-here" {
-			continue
-		}
-		label := fmt.Sprintf("- %s (%s)", cfg.Topic, cfg.Server)
-		menu.Add(label, func() {})
-	}
-
+	menu.Add("Settings", func() {
+		// Launch settings in a goroutine so it doesn't block the tray loop
+		go openSettingsWindow()
+	})
 	menu.Add("---", nil)
 	menu.Add("Exit", func() {
 		tray.Remove()
@@ -134,6 +194,6 @@ func main() {
 	tray.Show()
 
 	if err := tray.Run(); err != nil {
-		log.Fatalf("System Tray run failed: %v", err)
+		log.Fatalf("System Tray failed: %v", err)
 	}
 }
