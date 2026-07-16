@@ -211,6 +211,12 @@ func main() {
 	// Start subscription processes
 	startSubscriptions()
 
+	// Show startup notification informing user the application is running in System Tray
+	err := ShowNotification("ntfy Client Active", "The client is running silently in the System Tray. Right-click the bell icon to configure topics.", "")
+	if err != nil {
+		log.Printf("Warning: Failed to show startup notification: %v", err)
+	}
+
 	// Start monitoring configuration file updates in a background thread
 	go watchConfig()
 
