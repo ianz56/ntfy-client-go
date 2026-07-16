@@ -1,0 +1,18 @@
+# Compiled binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Dev artifacts
+icon.png
+icon.jpg
+
+# Go build files
+/ntfy-client
+/ntfy-client-go
+
+# OS generated files
+.DS_Store
+Thumbs.db
