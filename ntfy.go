@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 )
 
 // NtfyMessage represents the JSON structure sent by ntfy.sh
@@ -53,13 +54,33 @@ func SubscribeWithContext(ctx context.Context, server, topic string, handler fun
 		errs <- scanner.Err()
 	}()
 
+	// ntfy.sh sends a newline keepalive every 45 seconds.
+	// If we don't receive any data (keepalive or message) for 75 seconds,
+	// we assume the connection is dead/hung and force reconnect.
+	const idleTimeout = 75 * time.Second
+	watchdog := time.NewTimer(idleTimeout)
+	defer watchdog.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case err := <-errs:
 			return err
+		case <-watchdog.C:
+			// Force close the connection body to release the blocked goroutine
+			resp.Body.Close()
+			return fmt.Errorf("connection idle timeout (no data for %v)", idleTimeout)
 		case line := <-lines:
+			// Reset watchdog timer
+			if !watchdog.Stop() {
+				select {
+				case <-watchdog.C:
+				default:
+				}
+			}
+			watchdog.Reset(idleTimeout)
+
 			if len(line) == 0 {
 				continue
 			}

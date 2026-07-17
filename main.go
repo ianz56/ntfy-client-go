@@ -125,15 +125,49 @@ func startSubscriptions() {
 		activeSubscriptions[key] = cancel
 
 		go func(c SubscriptionConfig, runCtx context.Context) {
-			err := SubscribeWithContext(runCtx, c.Server, c.Topic, func(msg NtfyMessage) {
-				title := msg.Title
-				if title == "" {
-					title = fmt.Sprintf("ntfy: %s", msg.Topic)
+			backoff := time.Second
+			for {
+				// Check context before initiating connection
+				select {
+				case <-runCtx.Done():
+					return
+				default:
 				}
-				_ = ShowNotification(title, msg.Message, msg.Click)
-			})
-			if err != nil {
-				log.Printf("Subscription to %s failed: %v", key, err)
+
+				log.Printf("Connecting to subscription %s...", key)
+				startTime := time.Now()
+
+				err := SubscribeWithContext(runCtx, c.Server, c.Topic, func(msg NtfyMessage) {
+					title := msg.Title
+					if title == "" {
+						title = fmt.Sprintf("ntfy: %s", msg.Topic)
+					}
+					_ = ShowNotification(title, msg.Message, msg.Click)
+				})
+
+				// If context was cancelled, exit the loop quietly
+				if runCtx.Err() != nil {
+					return
+				}
+
+				// If connection survived for at least 15 seconds, reset backoff
+				if time.Since(startTime) > 15*time.Second {
+					backoff = time.Second
+				}
+
+				log.Printf("Subscription to %s disconnected/failed: %v. Retrying in %v...", key, err, backoff)
+
+				select {
+				case <-runCtx.Done():
+					return
+				case <-time.After(backoff):
+				}
+
+				// Exponential backoff up to 2 minutes
+				backoff *= 2
+				if backoff > 2*time.Minute {
+					backoff = 2 * time.Minute
+				}
 			}
 		}(cfg, ctx)
 	}
