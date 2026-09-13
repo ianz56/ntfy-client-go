@@ -1,37 +1,76 @@
-# Windows ntfy Client (Go, Native Win32 GUI, System Tray)
+# Cross-Platform ntfy Client (Go, Native GUI, System Tray)
 
-A lightweight, portable, and standalone Windows client (`ntfy-client.exe`) for [ntfy.sh](https://ntfy.sh) written in Go. It listens to messages from a `ntfy` server in real-time, displays them as native Windows Toast Notifications, and runs silently in the background with a System Tray icon. 
+A lightweight, portable, and standalone client for [ntfy.sh](https://ntfy.sh) written in Go, supporting both **Linux** and **Windows**. It listens to messages from a `ntfy` server in real-time, displays them as native desktop notifications, and runs silently in the background with a System Tray icon.
 
-It features a native Win32 GUI settings panel (powered by `lxn/walk`) to easily add, manage multiple subscriptions, and toggle Startup settings.
+It features a fast, native GUI settings panel (powered by native GTK-3 on Linux and native Win32 `walk` on Windows) to easily manage multiple subscriptions and toggle autostart settings without any webview, HTML, or browser engine overhead.
 
 ---
 
 ## Features
 
-- 🔔 **Native Windows Toasts:** Clean Windows 10/11 system notifications built using the `go-toast/toast` library.
-- 🎨 **Native Win32 GUI Settings:** A fast, native Windows dialog box to manage subscription lists. No HTML or webview components required.
-- ⚙️ **System Tray Integration:** Runs silently in the background with a tray icon. Double-clicking the app launches settings directly, or right-click to open settings or exit.
-- 🚀 **Auto Run on Boot:** Automatically registers the application to the Windows Startup Registry (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
+- 🔔 **Native Desktop Notifications:**
+  - **Linux:** Native D-Bus notifications (`org.freedesktop.Notifications`) supporting action clicks (`xdg-open`) and fallback to `notify-send`.
+  - **Windows:** Clean Windows 10/11 system notifications built using `go-toast/toast`.
+- 🎨 **100% Native GUI Settings:**
+  - **Linux:** Native GTK-3 dialog with table view, inputs, and validation.
+  - **Windows:** Native Win32 dialog powered by `lxn/walk`.
+  - **Strictly No Web Technologies:** Zero HTML, webviews, Electron, or browser engines.
+- ⚙️ **System Tray Integration:** Runs silently in the background with a tray icon. Double-clicking or launching a second instance opens settings directly; right-click menu provides Settings and Exit.
+- 🚀 **Auto Run on Boot:**
+  - **Linux:** XDG Autostart desktop entry (`~/.config/autostart/ntfy-client.desktop`).
+  - **Windows:** Windows Startup Registry (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
 - 🌐 **Self-Host Support:** Works seamlessly with the public `ntfy.sh` server or custom *self-hosted* instances.
-- 🔒 **Single Instance Lock:** Prevents multiple running background processes by listening to a single loopback port.
+- 🔒 **Single Instance Lock:** Prevents multiple running background processes by holding a single local loopback TCP port lock.
 
 ---
 
 ## Project Structure
 
-- **[main.go](file:///D:/Project/ntfy-client-go/main.go)**: Entry point, process lock, tray initialization, system tray run loop, configuration saving logic, and background subscription polling.
-- **[settings_ui.go](file:///D:/Project/ntfy-client-go/settings_ui.go)**: Native Win32 settings UI using `lxn/walk` implementing standard `walk.TableModel` for the subscription table.
-- **[ntfy.go](file:///D:/Project/ntfy-client-go/ntfy.go)**: Connection handler for HTTP JSON streams (SSE/long-polling) from the ntfy server.
-- **[notify.go](file:///D:/Project/ntfy-client-go/notify.go)**: Wrapper for triggering Windows Native Toast Notifications.
-- **[config.go](file:///D:/Project/ntfy-client-go/config.go)**: Methods to handle Windows Registry Startup entries.
-- **[ntfy-client.exe.manifest](file:///D:/Project/ntfy-client-go/ntfy-client.exe.manifest)**: Windows Application Manifest for enabling modern Common Controls 6.0 (visual styles) and DPI awareness.
-- **[icon.png](file:///D:/Project/ntfy-client-go/icon.png)**: App icon asset embedded directly inside the binary.
+- **[main.go](file:///home/ianperd/project/ntfy-client-go/main.go)**: Entry point, process lock, tray initialization, system tray run loop, and background subscription management.
+- **[config_common.go](file:///home/ianperd/project/ntfy-client-go/config_common.go)**: Cross-platform config path resolution (XDG on Linux, AppData on Windows) and JSON persistence.
+- **[config_linux.go](file:///home/ianperd/project/ntfy-client-go/config_linux.go)**: Linux XDG desktop autostart implementation.
+- **[config_windows.go](file:///home/ianperd/project/ntfy-client-go/config_windows.go)**: Windows Registry startup entry handling.
+- **[notify_linux.go](file:///home/ianperd/project/ntfy-client-go/notify_linux.go)**: Linux D-Bus desktop notification dispatcher with URL action click support.
+- **[notify_windows.go](file:///home/ianperd/project/ntfy-client-go/notify_windows.go)**: Windows toast notifications wrapper.
+- **[settings_ui_linux.go](file:///home/ianperd/project/ntfy-client-go/settings_ui_linux.go)**: Native Linux GTK-3 settings dialog via Cgo.
+- **[settings_ui_windows.go](file:///home/ianperd/project/ntfy-client-go/settings_ui_windows.go)**: Native Win32 settings UI using `lxn/walk`.
+- **[sys_linux.go](file:///home/ianperd/project/ntfy-client-go/sys_linux.go)** / **[sys_windows.go](file:///home/ianperd/project/ntfy-client-go/sys_windows.go)**: Platform-specific subprocess isolation and console management.
+- **[ntfy.go](file:///home/ianperd/project/ntfy-client-go/ntfy.go)**: Connection handler for HTTP JSON streams (SSE/long-polling) with watchdog and exponential backoff.
+- **[icon.png](file:///home/ianperd/project/ntfy-client-go/icon.png)**: App icon asset embedded directly inside the binary.
 
 ---
 
 ## How to Build from Source
 
 Ensure you have [Go 1.21+](https://go.dev/dl/) installed.
+
+### Automated Installation (Linux)
+
+You can build and install with the automated install script:
+```bash
+./install.sh
+```
+This automatically compiles the binary, installs it to `~/.local/bin/ntfy-client`, configures the desktop menu launcher, adds the application icon, and sets up autostart.
+
+To uninstall:
+```bash
+./uninstall.sh
+```
+
+### Manual Build on Linux
+
+Ensure development headers for GTK-3 and pkg-config are installed:
+
+- **Arch Linux / CachyOS:** `sudo pacman -S gtk3 pkgconf gcc`
+- **Debian / Ubuntu:** `sudo apt install libgtk-3-dev pkg-config gcc`
+- **Fedora:** `sudo dnf install gtk3-devel pkgconf gcc`
+
+Build the binary manually:
+```bash
+go build -o ntfy-client .
+```
+
+### On Windows
 
 1. Install `rsrc` to embed the application manifest:
    ```pwsh
@@ -43,7 +82,7 @@ Ensure you have [Go 1.21+](https://go.dev/dl/) installed.
    rsrc -manifest ntfy-client.exe.manifest -o rsrc_windows.syso
    ```
 
-3. Compile the application with GUI mode enabled to suppress the console window:
+3. Compile the application with GUI mode enabled:
    ```pwsh
    go build -ldflags="-H windowsgui" -o ntfy-client.exe .
    ```
@@ -53,26 +92,30 @@ Ensure you have [Go 1.21+](https://go.dev/dl/) installed.
 ## Usage
 
 ### Direct Execution
-Simply run the compiled executable (`ntfy-client.exe`) via Windows Explorer or Command Line. 
-- **First Launch**: A settings window will appear to let you enter topics. Once configured, click **Save & Apply**.
-- **System Tray**: Right-click the bell icon in the bottom-right tray to open Settings or exit.
-- **Subsequent Runs**: Double-clicking the `.exe` will launch the Settings window directly if the background process is already running.
+Simply run the compiled executable (`./ntfy-client` on Linux, `ntfy-client.exe` on Windows):
+- **First Launch**: Automatically configures autostart (if not already enabled) and notifies user that the client is active in the system tray.
+- **System Tray**: Right-click the bell icon to open Settings or exit.
+- **Subsequent Runs**: Executing the application while the background daemon is running immediately brings up the native Settings window and exits cleanly.
 
 ### CLI Flags
-- `-ui-mode`: Forces the Settings window to open immediately.
-- `-autorun`: Installs the application to startup directly.
-- `-no-autorun`: Removes the application from Windows Startup registry.
+- `-ui-mode`: Opens the native Settings window and exits.
+- `-autorun`: Configures the application to run automatically on system startup.
+- `-no-autorun`: Removes the application from system startup.
 
 ---
 
 ## Stopping the Application
 
 1. **Via System Tray (Recommended):**
-   - Click the bell icon in the notification area (system tray at the bottom right corner of the screen).
-   - Right-click and choose **Exit**.
-   
-2. **Via PowerShell (Force Kill):**
-   ```pwsh
-   Stop-Process -Name "ntfy-client" -Force
-   ```
+   - Right-click the bell icon in the notification area / system tray.
+   - Choose **Exit**.
 
+2. **Via Terminal:**
+   - **Linux:**
+     ```bash
+     killall ntfy-client
+     ```
+   - **Windows PowerShell:**
+     ```pwsh
+     Stop-Process -Name "ntfy-client" -Force
+     ```

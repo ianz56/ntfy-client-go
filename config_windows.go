@@ -1,9 +1,12 @@
+//go:build windows
+
 package main
 
 import (
 	"fmt"
 	"os"
 	"path/filepath"
+
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -16,7 +19,7 @@ func SaveConfigAndSetupAutoRun() error {
 	if err != nil {
 		return fmt.Errorf("failed to get executable path: %w", err)
 	}
-	
+
 	// Convert to absolute path
 	absExePath, err := filepath.Abs(exePath)
 	if err != nil {
@@ -78,3 +81,4 @@ func IsAutoRunRegistered() bool {
 
 	return val == expectedCmd
 }
+

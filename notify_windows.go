@@ -1,3 +1,5 @@
+//go:build windows
+
 package main
 
 import (
@@ -18,3 +20,4 @@ func ShowNotification(title, message, clickURL string) error {
 	}
 	return notification.Push()
 }
+
