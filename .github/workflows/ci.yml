@@ -41,8 +41,15 @@ jobs:
         run: go vet ./...
       - name: Build Linux binary and inspect dynamic dependencies
         run: |
-          go build -o /tmp/ntfy-client-linux .
-          ldd /tmp/ntfy-client-linux
+          mkdir -p dist
+          go build -o dist/ntfy-client-linux-amd64 .
+          ldd dist/ntfy-client-linux-amd64
+      - name: Upload Linux CI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ntfy-client-linux-amd64
+          path: dist/ntfy-client-linux-amd64
+          retention-days: 7
 
   build-windows:
     if: github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft
@@ -61,7 +68,15 @@ jobs:
           go install github.com/akavel/rsrc@latest
           rsrc -manifest ntfy-client.exe.manifest -o rsrc_windows.syso
       - name: Build Windows executable
-        run: go build -ldflags="-H windowsgui" -o ntfy-client-windows-amd64.exe .
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          go build -ldflags="-H windowsgui" -o dist/ntfy-client-windows-amd64.exe .
+      - name: Upload Windows CI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ntfy-client-windows-amd64
+          path: dist/ntfy-client-windows-amd64.exe
+          retention-days: 7
 
   build-macos:
     if: github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft

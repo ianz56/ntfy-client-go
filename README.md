@@ -16,8 +16,8 @@ It uses native platform UI toolkits—Win32 Common Controls (`lxn/walk`) on Wind
 | **Settings UI** | Native Win32 (`lxn/walk`) | Native GTK-3 (`-ui-mode` subprocess) | Native Cocoa `AppKit` (`-ui-mode` subprocess) |
 | **Autostart** | `HKCU\...\Run` Registry | XDG `~/.config/autostart/ntfy-client.desktop` | User LaunchAgent `~/Library/LaunchAgents/com.ianz56.ntfy-client.plist` |
 | **Config Persistence** | Atomic write + `.corrupt.bak` | Atomic write + `.corrupt.bak` | Atomic write + `.corrupt.bak` |
-| **Packaging** | `.exe` + WiX v5 `.msi` | `.tar.gz` | `.app` in `.zip` (`amd64` & `arm64`) |
-| **Code Signing** | Unsigned (no Authenticode cert) | N/A | Unsigned / Not notarized (Gatekeeper prompt) |
+| **Packaging** | `.exe` + WiX v5 `.msi` | `.tar.gz` | Universal `.app` in `.zip` (`x86_64` + `arm64`) |
+| **Code Signing** | Unsigned (no Authenticode cert) | N/A | Ad-hoc / Not notarized (Gatekeeper prompt) |
 
 ---
 
@@ -61,18 +61,13 @@ If `config.json` is corrupted or empty, the client refuses to overwrite it, pres
 2. Right-click the tray icon and select **Settings** to configure topics and XDG autostart.
 3. **Uninstall:** Exit from the tray, run `./ntfy-client -no-autorun` to remove `~/.config/autostart/ntfy-client.desktop`, and delete the extracted folder.
 
-### macOS — Intel (`amd64`)
+### macOS — Intel (`x86_64`) & Apple Silicon (`arm64`)
 
-1. Download `ntfy-client-macos-amd64.zip` (macOS 11.0+).
+1. Download `ntfy-client-macos-universal.zip` (macOS 11.0+, universal `x86_64` + `arm64`).
 2. Unzip and move `ntfy-client.app` to `/Applications`.
-3. **Unsigned App Notice:** Because `ntfy-client.app` is unsigned and not notarized, macOS Gatekeeper may block first launch. Right-click `ntfy-client.app` -> **Open** (or allow it in **System Settings -> Privacy & Security**).
+3. **Unsigned / Not Notarized App Notice:** Because `ntfy-client.app` is not Developer ID signed or notarized, macOS Gatekeeper may block first launch. Right-click `ntfy-client.app` -> **Open** (or allow it in **System Settings -> Privacy & Security**).
 4. Grant Notification permissions when prompted so `UNUserNotificationCenter` can display alerts.
-5. **Uninstall:** Click **Exit** in the menu bar icon, run `/Applications/ntfy-client.app/Contents/MacOS/ntfy-client -no-autorun` to unload/remove `~/Library/LaunchAgents/com.ianz56.ntfy-client.plist`, and delete `ntfy-client.app`.
-
-### macOS — Apple Silicon (`arm64`)
-
-1. Download `ntfy-client-macos-arm64.zip` (macOS 11.0+, M1/M2/M3/M4).
-2. Follow the same installation, Gatekeeper, notification permission, and uninstall steps as macOS Intel above.
+5. **Uninstall:** Quit the app (or click **Exit**), run `/Applications/ntfy-client.app/Contents/MacOS/ntfy-client -no-autorun` to unload/remove `~/Library/LaunchAgents/com.ianz56.ntfy-client.plist`, and delete `ntfy-client.app`.
 
 ---
 
