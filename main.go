@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -26,6 +27,9 @@ func netListenSingleInstance() (net.Listener, error) {
 var iconBytes []byte
 
 func main() {
+	// AppKit UI and event-loop calls must stay on the process main OS thread.
+	runtime.LockOSThread()
+
 	setupAutoRun := flag.Bool("autorun", false, "Set application to run automatically on system startup")
 	removeAutoRunFlag := flag.Bool("no-autorun", false, "Remove application from system startup")
 	uiMode := flag.Bool("ui-mode", false, "Open the native settings window and exit")
@@ -144,7 +148,7 @@ func main() {
 	menu.Add("Settings", func() {
 		openSettingsSubprocess()
 	})
-	menu.Add("---", nil)
+	menu.AddSeparator()
 	menu.Add("Exit", func() {
 		shutdown()
 	})
