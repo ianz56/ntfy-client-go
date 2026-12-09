@@ -5,7 +5,6 @@ package main
 import (
 	"fmt"
 	"html"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
