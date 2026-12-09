@@ -90,14 +90,17 @@ func main() {
 	}
 
 	// Initialize AppKit/tray and menu bar before sending notifications or starting
-	// subscription workers, failing fast if tray initialization errors.
+	// subscription workers. Tray is optional: if unavailable, log a warning and
+	// continue running subscriptions and native notifications in background mode.
+	trayAvailable := true
 	if err := tray.Init(
 		iconBytes,
 		"ntfy Client Manager",
 		func() { settingsMgr.Open() },
 		func() { shutdown() },
 	); err != nil {
-		log.Fatalf("Failed to initialize system tray / menu bar: %v", err)
+		log.Printf("Warning: System tray / menu bar unavailable (%v); continuing in background mode.", err)
+		trayAvailable = false
 	}
 
 	// Startup registration is opt-in and managed by the Settings checkbox.
@@ -110,9 +113,9 @@ func main() {
 		subManager.Reload(configs)
 	}
 
-	// Inform user the app is running in the system tray
+	// Inform user the app is running
 	if err := ShowNotification("ntfy Client Active",
-		"The client is running silently in the System Tray. Right-click the bell icon to configure topics.", ""); err != nil {
+		"The client is running in the background and listening for notifications.", ""); err != nil {
 		log.Printf("Warning: Failed to show startup notification: %v", err)
 	}
 
@@ -150,10 +153,18 @@ func main() {
 		}
 	}()
 
-	runErr := tray.Run()
+	runEventLoop(rootCtx, tray, trayAvailable, runBackgroundEventLoop)
 	close(trayDone)
 	shutdown()
-	if runErr != nil {
-		log.Fatalf("System Tray failed: %v", runErr)
+}
+
+func runEventLoop(ctx context.Context, tray appTray, trayAvailable bool, fallbackLoop func(context.Context)) {
+	if trayAvailable {
+		if err := tray.Run(); err != nil && ctx.Err() == nil {
+			log.Printf("Warning: System tray stopped with error (%v); continuing in background mode.", err)
+			fallbackLoop(ctx)
+		}
+		return
 	}
+	fallbackLoop(ctx)
 }
