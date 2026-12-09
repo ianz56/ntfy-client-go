@@ -56,8 +56,8 @@ func main() {
 	// Single-instance lock via TCP port binding
 	listener, err := netListenSingleInstance()
 	if err != nil {
-		// Daemon already running — just open settings and exit
-		openSettingsSubprocess()
+		// Daemon already running — open settings directly in this process and exit
+		openSettingsWindow()
 		return
 	}
 	defer listener.Close()
@@ -110,9 +110,13 @@ func main() {
 		log.Printf("Warning: Config watcher disabled: %v", err)
 	}
 
+	settingsMgr := NewSettingsProcessManager(startSettingsCommand, terminateProcessGracefully)
+	defer settingsMgr.Stop(1500 * time.Millisecond)
+
 	var shutdownOnce sync.Once
 	shutdown := func() {
 		shutdownOnce.Do(func() {
+			settingsMgr.Stop(1500 * time.Millisecond)
 			rootCancel()
 			subManager.Stop()
 			watcherWg.Wait()
@@ -144,7 +148,7 @@ func main() {
 
 	menu := systray.NewMenu()
 	menu.Add("Settings", func() {
-		openSettingsSubprocess()
+		settingsMgr.Open()
 	})
 	menu.AddSeparator()
 	menu.Add("Exit", func() {

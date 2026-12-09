@@ -3,7 +3,7 @@
 package main
 
 import (
-	"log"
+	"errors"
 	"os"
 	"os/exec"
 	"syscall"
@@ -11,11 +11,10 @@ import (
 
 func hideConsole() {}
 
-func openSettingsSubprocess() {
+func startSettingsCommand() (*exec.Cmd, error) {
 	exePath, err := os.Executable()
 	if err != nil {
-		log.Printf("Failed to get executable path: %v", err)
-		return
+		return nil, err
 	}
 	cmd := exec.Command(exePath, "-ui-mode")
 	cmd.Env = os.Environ()
@@ -23,6 +22,18 @@ func openSettingsSubprocess() {
 		Setsid: true,
 	}
 	if err := cmd.Start(); err != nil {
-		log.Printf("Failed to start settings subprocess: %v", err)
+		return nil, err
 	}
+	return cmd, nil
+}
+
+func terminateProcessGracefully(cmd *exec.Cmd) error {
+	if cmd == nil || cmd.Process == nil {
+		return nil
+	}
+	err := cmd.Process.Signal(syscall.SIGTERM)
+	if errors.Is(err, os.ErrProcessDone) {
+		return nil
+	}
+	return err
 }

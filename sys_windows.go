@@ -3,9 +3,9 @@
 package main
 
 import (
-	"log"
 	"os"
 	"os/exec"
+	"strconv"
 	"syscall"
 )
 
@@ -22,13 +22,10 @@ func hideConsole() {
 	_, _, _ = freeConsole.Call()
 }
 
-// openSettingsSubprocess launches a new process with -ui-mode to show the
-// settings window independently from the daemon.
-func openSettingsSubprocess() {
+func startSettingsCommand() (*exec.Cmd, error) {
 	exePath, err := os.Executable()
 	if err != nil {
-		log.Printf("Failed to get executable path: %v", err)
-		return
+		return nil, err
 	}
 	cmd := exec.Command(exePath, "-ui-mode")
 	cmd.Env = os.Environ()
@@ -38,6 +35,19 @@ func openSettingsSubprocess() {
 		CreationFlags: 0x08000000, // CREATE_NO_WINDOW
 	}
 	if err := cmd.Start(); err != nil {
-		log.Printf("Failed to start settings subprocess: %v", err)
+		return nil, err
 	}
+	return cmd, nil
+}
+
+func terminateProcessGracefully(cmd *exec.Cmd) error {
+	if cmd == nil || cmd.Process == nil {
+		return nil
+	}
+	// Send WM_CLOSE via taskkill (without /F) so the Win32 Settings window closes cleanly.
+	killCmd := exec.Command("taskkill", "/PID", strconv.Itoa(cmd.Process.Pid))
+	killCmd.SysProcAttr = &syscall.SysProcAttr{
+		CreationFlags: 0x08000000, // CREATE_NO_WINDOW
+	}
+	return killCmd.Run()
 }
