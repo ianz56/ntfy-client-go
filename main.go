@@ -26,8 +26,8 @@ func netListenSingleInstance() (net.Listener, error) {
 var iconBytes []byte
 
 func main() {
-	setupAutoRun := flag.Bool("autorun", false, "Set application to run automatically on Windows startup")
-	removeAutoRunFlag := flag.Bool("no-autorun", false, "Remove application from Windows startup")
+	setupAutoRun := flag.Bool("autorun", false, "Set application to run automatically on system startup")
+	removeAutoRunFlag := flag.Bool("no-autorun", false, "Remove application from system startup")
 	uiMode := flag.Bool("ui-mode", false, "Open the native settings window and exit")
 	flag.Parse()
 
@@ -36,7 +36,7 @@ func main() {
 		if err := RemoveAutoRun(); err != nil {
 			log.Fatalf("Failed to remove autorun: %v", err)
 		}
-		fmt.Println("Successfully removed from Windows Startup registry.")
+		fmt.Println("Successfully removed from system startup.")
 		return
 	}
 
@@ -62,13 +62,13 @@ func main() {
 		if err := SaveConfigAndSetupAutoRun(); err != nil {
 			log.Fatalf("Failed to setup autorun: %v", err)
 		}
-		fmt.Println("Successfully configured to run automatically on Windows Startup.")
+		fmt.Println("Successfully configured to run automatically on system startup.")
 	}
 
 	// Auto-register startup on first run
 	if !IsAutoRunRegistered() {
 		if err := SaveConfigAndSetupAutoRun(); err == nil {
-			_ = ShowNotification("AutoRun Configured", "Successfully installed to automatically run on Windows startup.", "")
+			_ = ShowNotification("AutoRun Configured", "Successfully installed to automatically run on system startup.", "")
 		}
 	}
 
