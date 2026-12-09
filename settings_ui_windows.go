@@ -1,3 +1,5 @@
+//go:build windows
+
 package main
 
 import (
@@ -58,10 +60,20 @@ func (m *SubscriptionTableModel) Items() []SubscriptionConfig {
 	return result
 }
 
-// HasDuplicate checks if a server+topic combination already exists.
+// HasDuplicate checks if a normalized server+topic combination already exists.
 func (m *SubscriptionTableModel) HasDuplicate(server, topic string) bool {
+	normServer, err := NormalizeServerURL(server)
+	if err != nil {
+		normServer = strings.TrimRight(strings.TrimSpace(server), "/")
+	}
+	normTopic := strings.TrimSpace(topic)
+
 	for _, item := range m.items {
-		if item.Server == server && item.Topic == topic {
+		itemServer, err := NormalizeServerURL(item.Server)
+		if err != nil {
+			itemServer = strings.TrimRight(strings.TrimSpace(item.Server), "/")
+		}
+		if itemServer == normServer && strings.TrimSpace(item.Topic) == normTopic {
 			return true
 		}
 	}
@@ -71,10 +83,14 @@ func (m *SubscriptionTableModel) HasDuplicate(server, topic string) bool {
 // openSettingsWindow creates and runs the native Walk settings dialog.
 // This is called when the process is started with the -ui-mode flag.
 func openSettingsWindow() {
-	// Load existing config from disk — direct Go struct access, no serialization boundary
+	cfgPath, _ := getConfigPath()
 	configs, err := loadConfig()
 	if err != nil {
-		configs = []SubscriptionConfig{}
+		walk.MsgBox(nil, "Configuration Error",
+			fmt.Sprintf("Failed to load configuration from:\n%s\n\nError: %v\n\nYour existing file was NOT modified. Please fix or back up the file before opening Settings again.",
+				cfgPath, err),
+			walk.MsgBoxIconError)
+		return
 	}
 
 	model := NewSubscriptionTableModel(configs)
@@ -150,25 +166,24 @@ func openSettingsWindow() {
 					PushButton{
 						Text: "Add",
 						OnClicked: func() {
-							server := strings.TrimSpace(serverEdit.Text())
-							topic := strings.TrimSpace(topicEdit.Text())
-
-							if server == "" {
-								walk.MsgBox(dlg, "Validation", "Server URL cannot be empty.", walk.MsgBoxIconWarning)
+							normServer, err := NormalizeServerURL(serverEdit.Text())
+							if err != nil {
+								walk.MsgBox(dlg, "Validation", err.Error(), walk.MsgBoxIconWarning)
 								return
 							}
-							if topic == "" {
-								walk.MsgBox(dlg, "Validation", "Topic cannot be empty.", walk.MsgBoxIconWarning)
+							normTopic, err := ValidateTopic(topicEdit.Text())
+							if err != nil {
+								walk.MsgBox(dlg, "Validation", err.Error(), walk.MsgBoxIconWarning)
 								return
 							}
-							if model.HasDuplicate(server, topic) {
+							if model.HasDuplicate(normServer, normTopic) {
 								walk.MsgBox(dlg, "Duplicate",
-									fmt.Sprintf("Subscription to %s/%s already exists.", server, topic),
+									fmt.Sprintf("Subscription to %s/%s already exists.", normServer, normTopic),
 									walk.MsgBoxIconWarning)
 								return
 							}
 
-							model.Add(SubscriptionConfig{Server: server, Topic: topic})
+							model.Add(SubscriptionConfig{Server: normServer, Topic: normTopic})
 							_ = topicEdit.SetText("")
 						},
 					},

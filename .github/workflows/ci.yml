@@ -1,0 +1,134 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "**/*.go"
+      - "go.mod"
+      - "go.sum"
+      - "icon.png"
+      - "ntfy-client.exe.manifest"
+      - "installer/wix/**"
+      - "packaging/**"
+      - ".github/workflows/**"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-linux:
+    if: github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install GTK-3 and headless Xvfb dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgtk-3-dev libnotify-bin xvfb
+      - name: Run race tests and headless GTK smoke test
+        run: xvfb-run -a go test -race -v ./...
+      - name: Run go vet
+        run: go vet ./...
+      - name: Build Linux binary and inspect dynamic dependencies
+        run: |
+          mkdir -p dist
+          go build -o dist/ntfy-client-linux-amd64 .
+          ldd dist/ntfy-client-linux-amd64
+      - name: Upload Linux CI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ntfy-client-linux-amd64
+          path: dist/ntfy-client-linux-amd64
+          retention-days: 7
+
+  build-windows:
+    if: github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Run Windows go vet
+        run: go vet ./...
+      - name: Run Windows Go tests
+        run: go test -v ./...
+      - name: Install rsrc and embed manifest
+        run: |
+          go install github.com/akavel/rsrc@latest
+          rsrc -manifest ntfy-client.exe.manifest -o rsrc_windows.syso
+      - name: Build Windows executable
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          go build -ldflags="-H windowsgui" -o dist/ntfy-client-windows-amd64.exe .
+      - name: Upload Windows CI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ntfy-client-windows-amd64
+          path: dist/ntfy-client-windows-amd64.exe
+          retention-days: 7
+
+  build-macos:
+    if: github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Inspect macOS runner toolchain
+        run: |
+          uname -m
+          go env GOOS GOARCH CGO_ENABLED
+          clang --version
+          xcrun --show-sdk-path
+      - name: Run macOS race tests
+        run: go test -race -v ./...
+      - name: Run macOS go vet
+        run: go vet ./...
+      - name: Build universal macOS .app bundle
+        run: |
+          set -euo pipefail
+
+          APP_BUNDLE="stage/ntfy-client.app"
+          APP_EXECUTABLE="$APP_BUNDLE/Contents/MacOS/ntfy-client"
+          mkdir -p dist "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
+
+          # Build each cgo slice, then combine them into one universal Mach-O.
+          CGO_ENABLED=1 GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /tmp/ntfy-client-amd64 .
+          CGO_ENABLED=1 GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o /tmp/ntfy-client-arm64 .
+          file /tmp/ntfy-client-amd64 /tmp/ntfy-client-arm64
+          lipo -create -output "$APP_EXECUTABLE" /tmp/ntfy-client-amd64 /tmp/ntfy-client-arm64
+          lipo -info "$APP_EXECUTABLE"
+          lipo "$APP_EXECUTABLE" -verify_arch x86_64 arm64
+          chmod +x "$APP_EXECUTABLE"
+
+          cp packaging/macos/ntfy-client.icns "$APP_BUNDLE/Contents/Resources/ntfy-client.icns"
+          # This is a CI-only test bundle, not a versioned release.
+          sed "s/__VERSION__/0.0.0/g" packaging/macos/Info.plist > "$APP_BUNDLE/Contents/Info.plist"
+          plutil -lint "$APP_BUNDLE/Contents/Info.plist"
+
+          # Ad-hoc signature is only for bundle integrity testing; it is not Developer ID signed or notarized.
+          codesign --force --deep --sign - "$APP_BUNDLE"
+          codesign --verify --deep --strict "$APP_BUNDLE"
+
+          ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" dist/ntfy-client-macos-universal.zip
+          test -s dist/ntfy-client-macos-universal.zip
+          unzip -t dist/ntfy-client-macos-universal.zip
+      - name: Upload universal macOS app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ntfy-client-macos-universal
+          path: dist/ntfy-client-macos-universal.zip
+          if-no-files-found: error
+          retention-days: 30
