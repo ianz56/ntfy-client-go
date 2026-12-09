@@ -174,6 +174,7 @@ static int runDarwinSettingsDialog(const DarwinSubItem *items, int count, int in
                                                       backing:NSBackingStoreBuffered
                                                         defer:NO];
         [win setTitle:@"ntfy Client Settings"];
+        [win setReleasedWhenClosed:NO];
         [win center];
         [win setDelegate:ctrl];
         ctrl.window = win;
@@ -283,6 +284,7 @@ static int runDarwinSettingsDialog(const DarwinSubItem *items, int count, int in
             *outJSON = strdup([ctrl.resultJSON UTF8String]);
             *outAutoRun = ctrl.resultAutoRun ? 1 : 0;
         }
+        [win setDelegate:nil];
         [win release];
         [ctrl release];
         return saved;
