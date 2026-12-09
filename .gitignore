@@ -6,7 +6,6 @@
 *.dylib
 
 # Dev artifacts
-icon.png
 icon.jpg
 
 # Go build files
