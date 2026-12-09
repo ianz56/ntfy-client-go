@@ -140,5 +140,15 @@ func IsAutoRunRegistered() bool {
 		return false
 	}
 	expected := fmt.Sprintf("<string>%s</string>", html.EscapeString(absExePath))
-	return strings.Contains(string(data), expected)
+	if !strings.Contains(string(data), expected) {
+		return false
+	}
+
+	// A plist can exist even when launchd rejected bootstrap. Treat autostart
+	// as enabled only when the user LaunchAgent is actually loaded.
+	serviceTarget := "gui/" + strconv.Itoa(os.Getuid()) + "/" + launchAgentLabel
+	if err := exec.Command("launchctl", "print", serviceTarget).Run(); err != nil {
+		return false
+	}
+	return true
 }
