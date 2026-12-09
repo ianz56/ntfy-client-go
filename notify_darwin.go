@@ -17,29 +17,38 @@ static int sendNativeMacNotification(const char *cTitle, const char *cBody, cons
             return 0;
         }
 
-        NSString *title = cTitle ? [NSString stringWithUTF8String:cTitle] : @"ntfy";
+        NSString *title = (cTitle && cTitle[0] != '\0') ? [NSString stringWithUTF8String:cTitle] : @"ntfy";
+        if (!title) {
+            title = @"ntfy";
+        }
         NSString *body = cBody ? [NSString stringWithUTF8String:cBody] : @"";
+        if (!body) {
+            body = @"";
+        }
+        NSString *urlStr = nil;
+        if (cURL && cURL[0] != '\0') {
+            urlStr = [NSString stringWithUTF8String:cURL];
+        }
 
         UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
         [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
                               completionHandler:^(BOOL granted, NSError * _Nullable error) {
-            if (!granted || error != nil) {
-                return;
-            }
-            UNMutableNotificationContent *content = [[UNMutableNotificationContent alloc] init];
-            content.title = title;
-            content.body = body;
-            content.sound = [UNNotificationSound defaultSound];
-            if (cURL && cURL[0] != '\0') {
-                NSString *urlStr = [NSString stringWithUTF8String:cURL];
-                if (urlStr) {
+            @autoreleasepool {
+                if (!granted || error != nil) {
+                    return;
+                }
+                UNMutableNotificationContent *content = [[UNMutableNotificationContent alloc] init];
+                content.title = title;
+                content.body = body;
+                content.sound = [UNNotificationSound defaultSound];
+                if (urlStr != nil && [urlStr length] > 0) {
                     content.userInfo = @{@"clickURL": urlStr};
                 }
+                NSString *reqId = [[NSUUID UUID] UUIDString];
+                UNNotificationRequest *req = [UNNotificationRequest requestWithIdentifier:reqId content:content trigger:nil];
+                [center addNotificationRequest:req withCompletionHandler:nil];
+                [content release];
             }
-            NSString *reqId = [[NSUUID UUID] UUIDString];
-            UNNotificationRequest *req = [UNNotificationRequest requestWithIdentifier:reqId content:content trigger:nil];
-            [center addNotificationRequest:req withCompletionHandler:nil];
-            [content release];
         }];
         return 1;
     }
