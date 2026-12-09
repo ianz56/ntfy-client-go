@@ -75,14 +75,8 @@ func main() {
 	tray.SetIcon(iconBytes)
 	tray.SetTooltip("ntfy Client Manager")
 
-	// Auto-register startup on first run.
-	if !IsAutoRunRegistered() {
-		if err := SaveConfigAndSetupAutoRun(); err != nil {
-			log.Printf("Failed to configure automatic startup: %v", err)
-		} else {
-			_ = ShowNotification("AutoRun Configured", "Successfully installed to automatically run on system startup.", "")
-		}
-	}
+	// Startup registration is opt-in and managed by the Settings checkbox.
+	// Do not create a LaunchAgent implicitly on first run.
 
 	rootCtx, rootCancel := context.WithCancel(context.Background())
 	defer rootCancel()
