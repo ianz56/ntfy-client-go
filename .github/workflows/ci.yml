@@ -1,30 +1,49 @@
 name: CI
 
 on:
-  push:
-    branches: [master, "fix/**", "feat/**"]
   pull_request:
     branches: [master]
+    types: [opened, reopened, ready_for_review]
+    paths:
+      - "**/*.go"
+      - "go.mod"
+      - "go.sum"
+      - "icon.png"
+      - "ntfy-client.exe.manifest"
+      - ".github/workflows/**"
+      - "installer/wix/**"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test-linux:
+    if: github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go test -race -v ./...
-      - run: go vet ./...
+      - name: Run race tests
+        run: go test -race -v ./...
+      - name: Run go vet
+        run: go vet ./...
 
   build-windows:
+    if: github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Vet Windows build
+      - name: Run Windows go vet
         run: go vet ./...
       - name: Install rsrc and embed manifest
         run: |
