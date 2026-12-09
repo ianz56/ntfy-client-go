@@ -34,6 +34,8 @@ jobs:
         run: go test -race -v ./...
       - name: Run go vet
         run: go vet ./...
+      - name: Verify Linux compilation
+        run: go build -o /dev/null .
 
   build-windows:
     if: github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft
@@ -45,9 +47,28 @@ jobs:
           go-version-file: go.mod
       - name: Run Windows go vet
         run: go vet ./...
+      - name: Run Windows Go tests
+        run: go test -v ./...
       - name: Install rsrc and embed manifest
         run: |
           go install github.com/akavel/rsrc@latest
           rsrc -manifest ntfy-client.exe.manifest -o rsrc_windows.syso
       - name: Build Windows executable
         run: go build -ldflags="-H windowsgui" -o ntfy-client-windows-amd64.exe .
+
+  test-macos:
+    if: github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Run macOS race tests
+        run: go test -race -v ./...
+      - name: Run macOS go vet
+        run: go vet ./...
+      - name: Verify macOS arm64 and amd64 compilation
+        run: |
+          GOARCH=arm64 go build -o /dev/null .
+          GOARCH=amd64 go build -o /dev/null .

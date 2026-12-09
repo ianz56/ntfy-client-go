@@ -11,6 +11,12 @@ concurrency:
   group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
+# Note on Linux & macOS release artifacts:
+# Linux (GTK-3/D-Bus/XDG) and macOS (UserNotifications/AppKit/LaunchAgents/.app)
+# desktop implementations are not yet integrated on this branch (currently *_other.go stubs).
+# Per release policy, only genuinely functional desktop builds (Windows) are packaged
+# and published here until Linux (v1.2.0) and macOS desktop implementations are ready.
+
 jobs:
   validate-tag:
     runs-on: ubuntu-latest
@@ -36,6 +42,21 @@ jobs:
   test-linux:
     needs: [validate-tag]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Run race tests
+        run: go test -race -v ./...
+      - name: Run go vet
+        run: go vet ./...
+
+  test-macos:
+    needs: [validate-tag]
+    runs-on: macos-latest
     permissions:
       contents: read
     steps:
@@ -115,7 +136,7 @@ jobs:
           retention-days: 1
 
   publish:
-    needs: [validate-tag, test-linux, package-windows]
+    needs: [validate-tag, test-linux, test-macos, package-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
