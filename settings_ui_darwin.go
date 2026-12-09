@@ -110,13 +110,13 @@ typedef struct {
     self.resultJSON = [[[NSString alloc] initWithData:jsonData encoding:NSUTF8StringEncoding] autorelease];
     self.resultAutoRun = ([self.autoRunCheck state] == NSControlStateValueOn);
     self.saved = YES;
-    [self showAlertTitle:@"Saved" message:@"Configuration saved successfully." style:NSAlertStyleInformational];
     [self.window close];
 }
 
 - (void)windowWillClose:(NSNotification *)notification {
+    // Let runModalForWindow return so Go can save configuration and LaunchAgent state.
+    // The -ui-mode helper exits normally after openSettingsWindow returns.
     [NSApp stopModal];
-    [NSApp terminate:nil];
 }
 
 @end
@@ -125,6 +125,8 @@ static void showDarwinErrorAlert(const char *cTitle, const char *cMsg) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        [NSApp finishLaunching];
+        [NSApp activateIgnoringOtherApps:YES];
         NSAlert *alert = [[NSAlert alloc] init];
         [alert setMessageText:[NSString stringWithUTF8String:cTitle]];
         [alert setInformativeText:[NSString stringWithUTF8String:cMsg]];
@@ -135,11 +137,28 @@ static void showDarwinErrorAlert(const char *cTitle, const char *cMsg) {
     }
 }
 
+
+static void showDarwinInfoAlert(const char *cTitle, const char *cMsg) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        [NSApp finishLaunching];
+        [NSApp activateIgnoringOtherApps:YES];
+        NSAlert *alert = [[NSAlert alloc] init];
+        [alert setMessageText:[NSString stringWithUTF8String:cTitle]];
+        [alert setInformativeText:[NSString stringWithUTF8String:cMsg]];
+        [alert setAlertStyle:NSAlertStyleInformational];
+        [alert addButtonWithTitle:@"OK"];
+        [alert runModal];
+        [alert release];
+    }
+}
+
 static int runDarwinSettingsDialog(const DarwinSubItem *items, int count, int initialAutoRun, char **outJSON, int *outAutoRun) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
-        [NSApp activateIgnoringOtherApps:YES];
+        [NSApp finishLaunching];
 
         NtfySettingsController *ctrl = [[NtfySettingsController alloc] init];
         ctrl.items = [NSMutableArray arrayWithCapacity:(NSUInteger)count];
@@ -256,6 +275,7 @@ static int runDarwinSettingsDialog(const DarwinSubItem *items, int count, int in
         [saveBtn release];
 
         [win makeKeyAndOrderFront:nil];
+        [NSApp activateIgnoringOtherApps:YES];
         [NSApp runModalForWindow:win];
 
         int saved = ctrl.saved ? 1 : 0;
@@ -279,16 +299,18 @@ import (
 
 // openSettingsWindow creates and runs the native macOS Cocoa settings dialog.
 func openSettingsWindow() {
-	cfgPath, _ := getConfigPath()
-	configs, err := loadConfig()
+	cfgPath, err := getConfigPath()
+	if err != nil {
+		msg := fmt.Sprintf("Failed to determine configuration path:\n%v", err)
+		log.Print(msg)
+		showDarwinError("Configuration Error", msg)
+		return
+	}
+	configs, err := loadConfigFromPath(cfgPath)
 	if err != nil {
 		msg := fmt.Sprintf("Failed to load configuration from:\n%s\n\nError: %v\n\nYour existing file was NOT modified. Please fix or back up the file before opening Settings again.", cfgPath, err)
 		log.Print(msg)
-		cTitle := C.CString("Configuration Error")
-		cMsg := C.CString(msg)
-		C.showDarwinErrorAlert(cTitle, cMsg)
-		C.free(unsafe.Pointer(cTitle))
-		C.free(unsafe.Pointer(cMsg))
+		showDarwinError("Configuration Error", msg)
 		return
 	}
 
@@ -327,23 +349,41 @@ func openSettingsWindow() {
 		jsonBytes := []byte(C.GoString(outJSON))
 
 		var updatedConfigs []SubscriptionConfig
-		if err := json.Unmarshal(jsonBytes, &updatedConfigs); err == nil {
-			if saveErr := saveConfig(updatedConfigs); saveErr != nil {
-				log.Printf("Failed to save config: %v", saveErr)
-			}
+		if err := json.Unmarshal(jsonBytes, &updatedConfigs); err != nil {
+			showDarwinError("Save Failed", fmt.Sprintf("Could not decode subscription settings: %v", err))
+			return
+		}
+		if err := saveConfigToPath(cfgPath, updatedConfigs); err != nil {
+			showDarwinError("Save Failed", fmt.Sprintf("Could not write configuration to:\n%s\n\n%v", cfgPath, err))
+			return
 		}
 
 		newAutoRun := outAutoRun == 1
 		if newAutoRun != initialAutoRun {
+			var autoRunErr error
 			if newAutoRun {
-				if err := SaveConfigAndSetupAutoRun(); err != nil {
-					log.Printf("Failed to enable autostart: %v", err)
-				}
+				autoRunErr = SaveConfigAndSetupAutoRun()
 			} else {
-				if err := RemoveAutoRun(); err != nil {
-					log.Printf("Failed to disable autostart: %v", err)
-				}
+				autoRunErr = RemoveAutoRun()
+			}
+			if autoRunErr != nil {
+				showDarwinError("Autostart Error", fmt.Sprintf("Subscriptions were saved, but the startup setting could not be updated:\n\n%v", autoRunErr))
+				return
 			}
 		}
+
+		cTitle := C.CString("Saved")
+		cMsg := C.CString("Subscriptions and startup settings were saved successfully.")
+		C.showDarwinInfoAlert(cTitle, cMsg)
+		C.free(unsafe.Pointer(cTitle))
+		C.free(unsafe.Pointer(cMsg))
 	}
+}
+
+func showDarwinError(title, message string) {
+	cTitle := C.CString(title)
+	cMsg := C.CString(message)
+	defer C.free(unsafe.Pointer(cTitle))
+	defer C.free(unsafe.Pointer(cMsg))
+	C.showDarwinErrorAlert(cTitle, cMsg)
 }
