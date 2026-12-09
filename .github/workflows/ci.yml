@@ -81,9 +81,39 @@ jobs:
         run: go test -race -v ./...
       - name: Run macOS go vet
         run: go vet ./...
-      - name: Build macOS arm64 and amd64 binaries
+      - name: Build universal macOS .app bundle
         run: |
-          CGO_ENABLED=1 GOARCH=arm64 go build -o /tmp/ntfy-client-arm64 .
-          CGO_ENABLED=1 GOARCH=amd64 go build -o /tmp/ntfy-client-amd64 .
-          file /tmp/ntfy-client-arm64 /tmp/ntfy-client-amd64
-          plutil -lint packaging/macos/Info.plist
+          set -euo pipefail
+
+          APP_BUNDLE="stage/ntfy-client.app"
+          APP_EXECUTABLE="$APP_BUNDLE/Contents/MacOS/ntfy-client"
+          mkdir -p dist "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
+
+          # Build each cgo slice, then combine them into one universal Mach-O.
+          CGO_ENABLED=1 GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /tmp/ntfy-client-amd64 .
+          CGO_ENABLED=1 GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o /tmp/ntfy-client-arm64 .
+          file /tmp/ntfy-client-amd64 /tmp/ntfy-client-arm64
+          lipo -create -output "$APP_EXECUTABLE" /tmp/ntfy-client-amd64 /tmp/ntfy-client-arm64
+          lipo -info "$APP_EXECUTABLE"
+          lipo -verify_arch x86_64 arm64 "$APP_EXECUTABLE"
+          chmod +x "$APP_EXECUTABLE"
+
+          cp packaging/macos/ntfy-client.icns "$APP_BUNDLE/Contents/Resources/ntfy-client.icns"
+          # This is a CI-only test bundle, not a versioned release.
+          sed "s/__VERSION__/0.0.0/g" packaging/macos/Info.plist > "$APP_BUNDLE/Contents/Info.plist"
+          plutil -lint "$APP_BUNDLE/Contents/Info.plist"
+
+          # Ad-hoc signature is only for bundle integrity testing; it is not Developer ID signed or notarized.
+          codesign --force --deep --sign - "$APP_BUNDLE"
+          codesign --verify --deep --strict "$APP_BUNDLE"
+
+          ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" dist/ntfy-client-macos-universal.zip
+          test -s dist/ntfy-client-macos-universal.zip
+          unzip -t dist/ntfy-client-macos-universal.zip
+      - name: Upload universal macOS app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ntfy-client-macos-universal
+          path: dist/ntfy-client-macos-universal.zip
+          if-no-files-found: error
+          retention-days: 30
