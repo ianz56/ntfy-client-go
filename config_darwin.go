@@ -97,9 +97,10 @@ func SaveConfigAndSetupAutoRun() error {
 	cleanup = false
 
 	domainTarget := "gui/" + strconv.Itoa(os.Getuid())
-	_ = exec.Command("launchctl", "bootout", domainTarget, plistPath).Run()
+	serviceTarget := domainTarget + "/" + launchAgentLabel
+	_ = exec.Command("launchctl", "bootout", serviceTarget).Run()
 	if err := exec.Command("launchctl", "bootstrap", domainTarget, plistPath).Run(); err != nil {
-		log.Printf("Warning: launchctl bootstrap %s failed (plist installed for next login): %v", plistPath, err)
+		return fmt.Errorf("LaunchAgent plist was written to %s, but launchctl bootstrap failed: %w", plistPath, err)
 	}
 	return nil
 }
@@ -112,7 +113,8 @@ func RemoveAutoRun() error {
 	}
 
 	domainTarget := "gui/" + strconv.Itoa(os.Getuid())
-	_ = exec.Command("launchctl", "bootout", domainTarget, plistPath).Run()
+	serviceTarget := domainTarget + "/" + launchAgentLabel
+	_ = exec.Command("launchctl", "bootout", serviceTarget).Run()
 
 	if err := os.Remove(plistPath); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("failed to remove LaunchAgent plist: %w", err)
