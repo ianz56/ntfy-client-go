@@ -1,46 +1,86 @@
-# ntfy-client-go (Windows Desktop Client)
+# ntfy-client-go
 
-A lightweight, standalone Windows desktop client (`ntfy-client.exe`) for [ntfy.sh](https://ntfy.sh) and self-hosted ntfy servers, written in Go. It maintains long-lived HTTP JSON streams in the background, displays native Windows Toast notifications, and runs silently in the System Tray.
+A lightweight, native desktop client for [ntfy.sh](https://ntfy.sh) and self-hosted ntfy servers, written in Go. It maintains long-lived HTTP JSON streams in the background, displays native OS notifications, and runs silently in the System Tray / macOS Menu Bar.
 
-It includes a native Win32 GUI settings window (powered by `lxn/walk`) to manage topic subscriptions and Windows Startup integration—no Electron, WebView, or browser runtime required.
-
----
-
-## Features
-
-- **Native Windows Toasts:** Windows 10/11 notifications via `go-toast/toast` with safe `http`/`https` click-URL validation.
-- **Native Win32 Settings UI:** Lightweight dialog (`-ui-mode` subprocess) to add, validate, deduplicate, and remove subscriptions.
-- **System Tray Integration:** Runs in the background with right-click menu (**Settings** / **Exit**) and graceful shutdown.
-- **Resilient Streaming:** Long-lived HTTP streaming with a 75-second idle watchdog, 4 MiB message buffer, and exponential backoff with jitter.
-- **Safe Config Persistence:** Atomic writes (`temp` + `fsync` + `rename`) and corruption protection with `.corrupt.bak` preservation.
-- **Single-Instance Lock:** Prevents duplicate background daemons via `127.0.0.1:48992`.
-- **Self-Host Support:** Works with `https://ntfy.sh` and custom self-hosted URLs (including subpaths such as `https://example.com/ntfy`).
+It uses native platform UI toolkits—Win32 Common Controls (`lxn/walk`) on Windows, GTK-3 on Linux, and Cocoa (`AppKit`) on macOS—without Electron, WebView, or browser runtimes.
 
 ---
 
-## Architecture
+## Feature Parity Matrix
 
-- [`main.go`](main.go): Entry point, CLI flags, single-instance TCP lock, signal handling, system tray lifecycle, and graceful shutdown.
-- [`ntfy.go`](ntfy.go): HTTP JSON streaming (`SubscribeWithContext`), URL/topic validation, 4 MiB scanner buffer, idle watchdog, and goroutine-safe cancellation.
-- [`subscriptions.go`](subscriptions.go): `SubscriptionManager` (deduplication, synchronized reload without overlapping workers, jittered exponential backoff, redacted topic logging, content-hashed config watcher).
-- [`config_store.go`](config_store.go): Configuration path resolution, atomic writes, corruption detection/backup, and subscription normalization.
-- [`config_windows.go`](config_windows.go): Windows Registry Startup (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) helpers.
-- [`notify_common.go`](notify_common.go) & [`notify_windows.go`](notify_windows.go): Click URL scheme allowlist (`http`/`https`), text sanitization, and Windows Toast delivery.
-- [`settings_ui_windows.go`](settings_ui_windows.go): Native Win32 settings dialog using `lxn/walk`.
-- [`sys_windows.go`](sys_windows.go): Windows console detachment (`FreeConsole`) and `-ui-mode` subprocess launch (`CREATE_NO_WINDOW`).
-- [`installer/wix/Package.wxs`](installer/wix/Package.wxs): WiX v5 MSI installer definition (prepared for `v1.1.0`; requires Windows runner verification).
+| Feature | Windows 10/11 | Linux (X11/Wayland) | macOS (Intel & Apple Silicon) |
+|---|---|---|---|
+| **System Tray / Menu Bar** | `Shell_NotifyIconW` (`gogpu/systray`) | StatusNotifierItem D-Bus (`gogpu/systray`) | `NSStatusBar` (`gogpu/systray`) |
+| **Native Notifications** | Windows Toast (`go-toast/toast`) | D-Bus `org.freedesktop.Notifications` + `notify-send` fallback | `UNUserNotificationCenter` (`.app`) + `osascript` fallback |
+| **Click URL Validation** | `http`/`https` allowlist | `http`/`https` allowlist + `xdg-open` | `http`/`https` allowlist |
+| **Settings UI** | Native Win32 (`lxn/walk`) | Native GTK-3 (`-ui-mode` subprocess) | Native Cocoa `AppKit` (`-ui-mode` subprocess) |
+| **Autostart** | `HKCU\...\Run` Registry | XDG `~/.config/autostart/ntfy-client.desktop` | User LaunchAgent `~/Library/LaunchAgents/com.ianz56.ntfy-client.plist` |
+| **Config Persistence** | Atomic write + `.corrupt.bak` | Atomic write + `.corrupt.bak` | Atomic write + `.corrupt.bak` |
+| **Packaging** | `.exe` + WiX v5 `.msi` | `.tar.gz` | `.app` in `.zip` (`amd64` & `arm64`) |
+| **Code Signing** | Unsigned (no Authenticode cert) | N/A | Unsigned / Not notarized (Gatekeeper prompt) |
 
 ---
 
-## Configuration Location
+## Configuration File Location
 
-User subscriptions are stored at:
-
-```
-%APPDATA%\ntfy-client\config.json
-```
+| OS | Path |
+|---|---|
+| **Windows** | `%APPDATA%\ntfy-client\config.json` |
+| **Linux** | `$XDG_CONFIG_HOME/ntfy-client/config.json` (default `~/.config/ntfy-client/config.json`) |
+| **macOS** | `~/Library/Application Support/ntfy-client/config.json` |
 
 If `config.json` is corrupted or empty, the client refuses to overwrite it, preserves a `.corrupt.bak` copy on parse errors, and alerts the user in the Settings UI.
+
+---
+
+## Installation & Usage
+
+### Windows (10 / 11, AMD64)
+
+1. Download `ntfy-client-windows-amd64.exe` (portable) or `ntfy-client-windows-amd64.msi` (installer) from Releases.
+2. **Unsigned Binary Notice:** Windows SmartScreen may warn because the executable/MSI is not Authenticode-signed.
+3. Run `ntfy-client.exe` (or launch **ntfy Client** from the Start Menu if installed via MSI).
+4. Right-click the bell icon in the System Tray and click **Settings** (or double-click `ntfy-client.exe` again) to add your server URL and topic.
+5. **Uninstall:** Exit from the tray, optionally run `ntfy-client.exe -no-autorun`, and uninstall via **Apps & Features** (MSI) or delete `ntfy-client.exe`. `%APPDATA%\ntfy-client\config.json` is preserved.
+
+### Linux (AMD64)
+
+**Runtime Dependencies:**
+- GTK-3 (`libgtk-3-0`, `libgdk-pixbuf-2.0-0`, `libglib2.0-0`, `libcairo2`)
+- D-Bus session bus (`dbus-user-session`) and a desktop notification daemon (plus optional `libnotify-bin` for `notify-send` fallback)
+- A System Tray / StatusNotifierItem host (e.g., KDE Plasma, XFCE, or GNOME with the *AppIndicator and KStatusNotifierItem Support* extension)
+
+*Note: `ntfy-client-linux-amd64.tar.gz` is built on Ubuntu 24.04 (`glibc` + `libgtk-3.so.0`) and is not a universal static binary for musl or older glibc distributions.*
+
+1. Extract `ntfy-client-linux-amd64.tar.gz`:
+   ```bash
+   tar -xzf ntfy-client-linux-amd64.tar.gz
+   cd ntfy-client-linux-amd64
+   ./ntfy-client
+   ```
+2. Right-click the tray icon and select **Settings** to configure topics and XDG autostart.
+3. **Uninstall:** Exit from the tray, run `./ntfy-client -no-autorun` to remove `~/.config/autostart/ntfy-client.desktop`, and delete the extracted folder.
+
+### macOS — Intel (`amd64`)
+
+1. Download `ntfy-client-macos-amd64.zip` (macOS 11.0+).
+2. Unzip and move `ntfy-client.app` to `/Applications`.
+3. **Unsigned App Notice:** Because `ntfy-client.app` is unsigned and not notarized, macOS Gatekeeper may block first launch. Right-click `ntfy-client.app` -> **Open** (or allow it in **System Settings -> Privacy & Security**).
+4. Grant Notification permissions when prompted so `UNUserNotificationCenter` can display alerts.
+5. **Uninstall:** Click **Exit** in the menu bar icon, run `/Applications/ntfy-client.app/Contents/MacOS/ntfy-client -no-autorun` to unload/remove `~/Library/LaunchAgents/com.ianz56.ntfy-client.plist`, and delete `ntfy-client.app`.
+
+### macOS — Apple Silicon (`arm64`)
+
+1. Download `ntfy-client-macos-arm64.zip` (macOS 11.0+, M1/M2/M3/M4).
+2. Follow the same installation, Gatekeeper, notification permission, and uninstall steps as macOS Intel above.
+
+---
+
+## CLI Flags
+
+- `-ui-mode`: Opens the native Settings window and exits.
+- `-autorun`: Registers the executable in OS startup.
+- `-no-autorun`: Removes the OS startup entry.
 
 ---
 
@@ -48,85 +88,40 @@ If `config.json` is corrupted or empty, the client refuses to overwrite it, pres
 
 Ensure you have [Go 1.26+](https://go.dev/dl/) installed.
 
-### Windows (Native)
+- **Windows:**
+  ```pwsh
+  go install github.com/akavel/rsrc@latest
+  rsrc -manifest ntfy-client.exe.manifest -o rsrc_windows.syso
+  go build -ldflags="-H windowsgui" -o ntfy-client.exe .
+  ```
+- **Linux** (requires `libgtk-3-dev` and `pkg-config`):
+  ```bash
+  go build -o ntfy-client .
+  ```
+- **macOS** (requires Xcode Command Line Tools):
+  ```bash
+  CGO_ENABLED=1 go build -o ntfy-client .
+  ```
 
-1. Install `rsrc` to embed the Windows application manifest (Common Controls 6.0 & DPI awareness):
-   ```pwsh
-   go install github.com/akavel/rsrc@latest
-   rsrc -manifest ntfy-client.exe.manifest -o rsrc_windows.syso
-   ```
-2. Build the GUI executable:
-   ```pwsh
-   go build -ldflags="-H windowsgui" -o ntfy-client.exe .
-   ```
-
-### Cross-Compiling Windows Executable from Linux
-
-```bash
-GOOS=windows GOARCH=amd64 go build -ldflags="-H windowsgui" -o ntfy-client-windows-amd64.exe .
-```
-
-### Running Tests (Development)
-
-Core streaming, subscription lifecycle, config persistence, and notification validation tests run with the race detector on Linux/macOS/Windows:
+### Running Tests
 
 ```bash
 go test -race -v ./...
 go vet ./...
-GOOS=windows GOARCH=amd64 go vet ./...
 ```
 
 ---
 
-## Installation & Usage
+## Troubleshooting & Known Limitations
 
-### Portable Executable
-
-1. Download `ntfy-client-windows-amd64.exe` (or build from source).
-2. Run `ntfy-client.exe`.
-3. Right-click the bell icon in the System Tray and select **Settings** (or double-click `ntfy-client.exe` again while the daemon is running).
-4. Add your server URL and topic, then click **Save & Apply**.
-
-### CLI Flags
-
-- `-ui-mode`: Opens the native Settings window and exits.
-- `-autorun`: Registers the executable in Windows Startup (`HKCU\...\Run`).
-- `-no-autorun`: Removes the Windows Startup registry entry.
-
-### Windows MSI Installer (Upcoming in `v1.1.0`)
-
-A WiX v5 installer definition is prepared at `installer/wix/Package.wxs` (with Start Menu shortcut, `System.AppUserModel.ID`, and `MajorUpgrade`). It is not yet runtime-verified on Windows; see [CHANGELOG.md](CHANGELOG.md) for release readiness status.
-
----
-
-## Uninstallation
-
-1. Right-click the System Tray bell icon and click **Exit**.
-2. If Windows Startup was enabled, run:
-   ```pwsh
-   .\ntfy-client.exe -no-autorun
-   ```
-3. Delete `ntfy-client.exe` (or uninstall via **Apps & Features** once MSI `v1.1.0` is released).
-4. Optionally remove `%APPDATA%\ntfy-client\config.json` if you no longer want to keep your saved subscriptions.
-
----
-
-## Troubleshooting
-
-- **Settings window fails to open:** Ensure `ntfy-client.exe.manifest` was embedded via `rsrc` when building from source.
-- **Corrupted `config.json`:** Check `%APPDATA%\ntfy-client\config.json` and `config.json.corrupt.bak` to recover your topics.
-- **No notifications arriving:** Verify your server URL (`https://...`) and topic name in Settings; check that Windows Focus Assist / Do Not Disturb is not suppressing toasts.
-
----
-
-## Known Limitations
-
-- **Windows runtime verification:** Native Win32 GUI (`lxn/walk`), Windows Toast notifications, and Registry autorun require a native Windows 10/11 environment for runtime testing.
-- **Linux desktop support:** Native Linux GTK-3 / D-Bus support (currently on branch `feat/linux-support`) is planned for `v1.2.0` after audit and stabilization.
+- **GNOME Tray Icon Missing:** GNOME Shell does not include a built-in StatusNotifierItem tray; install the AppIndicator extension.
+- **macOS Gatekeeper Warning:** Unsigned builds require right-click -> **Open** on first run.
+- **Notifications Not Appearing:** Check Windows Focus Assist, macOS Notification Center permissions, or Linux desktop notification daemon status.
 - **Authentication:** Authenticated ntfy topics (Basic/Bearer tokens) are not yet supported.
+- **Runtime Verification Status:** Core streaming, config, subscription lifecycle, Linux D-Bus/XDG, and headless GTK-3 initialization have been tested on Linux; native Windows 10/11 GUI/MSI and native macOS AppKit/UserNotifications runtime behavior require execution on their respective OSes/GitHub-hosted runners.
 
 ---
 
 ## Release Notes
 
-See [CHANGELOG.md](CHANGELOG.md) for detailed release notes and the `v1.0.2`, `v1.1.0`, and `v1.2.0` checklists.
+See [CHANGELOG.md](CHANGELOG.md) for release notes and checklists.
