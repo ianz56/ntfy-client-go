@@ -13,8 +13,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-
-	"github.com/gogpu/systray"
 )
 
 // netListenSingleInstance binds to a local port to act as single-instance lock.
@@ -69,20 +67,41 @@ func main() {
 		fmt.Println("Successfully configured to run automatically on system startup.")
 	}
 
-	// Initialize AppKit and the menu bar before sending notifications or starting
-	// subscription workers. UserNotifications can otherwise be requested too early.
-	tray := systray.New()
-	tray.SetIcon(iconBytes)
-	tray.SetTooltip("ntfy Client Manager")
-
-	// Startup registration is opt-in and managed by the Settings checkbox.
-	// Do not create a LaunchAgent implicitly on first run.
-
 	rootCtx, rootCancel := context.WithCancel(context.Background())
 	defer rootCancel()
 
 	subManager := NewSubscriptionManager(rootCtx, SubscribeWithContext, ShowNotification)
 	defer subManager.Stop()
+
+	settingsMgr := NewSettingsProcessManager(startSettingsCommand, terminateProcessGracefully)
+	defer settingsMgr.Stop(1500 * time.Millisecond)
+
+	tray := newAppTray()
+	var watcherWg sync.WaitGroup
+	var shutdownOnce sync.Once
+	shutdown := func() {
+		shutdownOnce.Do(func() {
+			settingsMgr.Stop(1500 * time.Millisecond)
+			rootCancel()
+			subManager.Stop()
+			watcherWg.Wait()
+			tray.Remove()
+		})
+	}
+
+	// Initialize AppKit/tray and menu bar before sending notifications or starting
+	// subscription workers, failing fast if tray initialization errors.
+	if err := tray.Init(
+		iconBytes,
+		"ntfy Client Manager",
+		func() { settingsMgr.Open() },
+		func() { shutdown() },
+	); err != nil {
+		log.Fatalf("Failed to initialize system tray / menu bar: %v", err)
+	}
+
+	// Startup registration is opt-in and managed by the Settings checkbox.
+	// Do not create a LaunchAgent implicitly on first run.
 
 	configs, err := loadConfig()
 	if err != nil {
@@ -97,7 +116,6 @@ func main() {
 		log.Printf("Warning: Failed to show startup notification: %v", err)
 	}
 
-	var watcherWg sync.WaitGroup
 	if cfgPath, err := getConfigPath(); err == nil {
 		watcherWg.Add(1)
 		go func() {
@@ -108,20 +126,6 @@ func main() {
 		}()
 	} else {
 		log.Printf("Warning: Config watcher disabled: %v", err)
-	}
-
-	settingsMgr := NewSettingsProcessManager(startSettingsCommand, terminateProcessGracefully)
-	defer settingsMgr.Stop(1500 * time.Millisecond)
-
-	var shutdownOnce sync.Once
-	shutdown := func() {
-		shutdownOnce.Do(func() {
-			settingsMgr.Stop(1500 * time.Millisecond)
-			rootCancel()
-			subManager.Stop()
-			watcherWg.Wait()
-			tray.Remove()
-		})
 	}
 
 	// Handle OS termination signals gracefully
@@ -145,18 +149,6 @@ func main() {
 		case <-rootCtx.Done():
 		}
 	}()
-
-	menu := systray.NewMenu()
-	menu.Add("Settings", func() {
-		settingsMgr.Open()
-	})
-	menu.AddSeparator()
-	menu.Add("Exit", func() {
-		shutdown()
-	})
-
-	tray.SetMenu(menu)
-	tray.Show()
 
 	runErr := tray.Run()
 	close(trayDone)
