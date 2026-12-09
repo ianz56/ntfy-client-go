@@ -205,3 +205,40 @@ func TestWatchConfig_DetectsValidChangeAndIgnoresCorrupt(t *testing.T) {
 	cancel()
 	done.Wait()
 }
+
+func TestSubscriptionManager_ConcurrentReloadAndStopStress(t *testing.T) {
+	rootCtx, rootCancel := context.WithCancel(context.Background())
+	defer rootCancel()
+
+	mgr := NewSubscriptionManager(rootCtx, func(ctx context.Context, server, topic string, handler func(NtfyMessage)) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}, func(title, message, clickURL string) error {
+		return nil
+	})
+
+	var wg sync.WaitGroup
+	for g := 0; g < 6; g++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < 15; i++ {
+				if (id+i)%5 == 0 {
+					mgr.Stop()
+				} else {
+					mgr.Reload([]SubscriptionConfig{
+						{Server: "https://ntfy.sh", Topic: "stress-a"},
+						{Server: "https://ntfy.sh", Topic: "stress-b"},
+					})
+				}
+				_ = mgr.ActiveCount()
+			}
+		}(g)
+	}
+
+	wg.Wait()
+	mgr.Stop()
+	if mgr.ActiveCount() != 0 {
+		t.Fatalf("expected 0 active subscriptions after Stop, got %d", mgr.ActiveCount())
+	}
+}

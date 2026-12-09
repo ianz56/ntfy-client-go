@@ -121,10 +121,21 @@ func main() {
 	// Handle OS termination signals gracefully
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
+
+	trayDone := make(chan struct{})
 	go func() {
 		select {
 		case <-sigCh:
 			shutdown()
+			// On Windows, tray.Remove() calls DestroyWindow which may fail if called
+			// off the Win32 message-loop thread; wait briefly for tray.Run() to exit.
+			select {
+			case <-trayDone:
+			case <-time.After(300 * time.Millisecond):
+				_ = listener.Close()
+				os.Exit(0)
+			}
 		case <-rootCtx.Done():
 		}
 	}()
@@ -141,9 +152,10 @@ func main() {
 	tray.SetMenu(menu)
 	tray.Show()
 
-	if err := tray.Run(); err != nil {
-		shutdown()
-		log.Fatalf("System Tray failed: %v", err)
-	}
+	runErr := tray.Run()
+	close(trayDone)
 	shutdown()
+	if runErr != nil {
+		log.Fatalf("System Tray failed: %v", runErr)
+	}
 }

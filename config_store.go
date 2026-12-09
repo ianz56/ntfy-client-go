@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 const (
@@ -153,8 +154,16 @@ func saveConfigToPath(cfgPath string, configs []SubscriptionConfig) error {
 	if err := os.Chmod(tmpName, 0600); err != nil {
 		log.Printf("Warning: Failed to set config file permissions: %v", err)
 	}
-	if err := os.Rename(tmpName, cfgPath); err != nil {
-		return fmt.Errorf("failed to replace config file: %w", err)
+	var renameErr error
+	for attempt := 0; attempt < 5; attempt++ {
+		renameErr = os.Rename(tmpName, cfgPath)
+		if renameErr == nil {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if renameErr != nil {
+		return fmt.Errorf("failed to replace config file: %w", renameErr)
 	}
 
 	cleanupTmp = false
