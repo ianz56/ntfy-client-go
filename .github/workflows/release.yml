@@ -1,0 +1,71 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run Go vet
+        run: go vet ./...
+
+      - name: Run Go tests
+        run: go test -v ./...
+
+      - name: Install rsrc and embed manifest
+        run: |
+          go install github.com/akavel/rsrc@latest
+          rsrc -manifest ntfy-client.exe.manifest -o rsrc_windows.syso
+
+      - name: Build Windows portable executable
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          go build -trimpath -ldflags="-s -w -H windowsgui" -o dist/ntfy-client-windows-amd64.exe .
+
+      - name: Setup WiX Toolset v5
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          wix extension add -g WixToolset.Util.wixext/5.0.2
+
+      - name: Build Windows MSI installer
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart('v')
+          $msiVersion = if ($tag -match '^\d+\.\d+\.\d+$') { "$tag.0" } else { "1.0.0.0" }
+          wix build installer/wix/Package.wxs `
+            -ext WixToolset.Util.wixext `
+            -d ProductVersion=$msiVersion `
+            -d BinPath=dist/ntfy-client-windows-amd64.exe `
+            -arch x64 `
+            -o dist/ntfy-client-windows-amd64.msi
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          Push-Location dist
+          Get-FileHash -Algorithm SHA256 ntfy-client-windows-amd64.exe, ntfy-client-windows-amd64.msi |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path -Leaf $_.Path)" } |
+            Out-File -Encoding ascii SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+          Pop-Location
+
+      - name: Upload release artifacts
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/ntfy-client-windows-amd64.exe
+            dist/ntfy-client-windows-amd64.msi
+            dist/SHA256SUMS.txt
+          generate_release_notes: true

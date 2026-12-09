@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [master, "fix/**", "feat/**"]
+  pull_request:
+    branches: [master]
+
+jobs:
+  test-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -race -v ./...
+      - run: go vet ./...
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Vet Windows build
+        run: go vet ./...
+      - name: Install rsrc and embed manifest
+        run: |
+          go install github.com/akavel/rsrc@latest
+          rsrc -manifest ntfy-client.exe.manifest -o rsrc_windows.syso
+      - name: Build Windows executable
+        run: go build -ldflags="-H windowsgui" -o ntfy-client-windows-amd64.exe .

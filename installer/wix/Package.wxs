@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="ntfy Client"
+           Manufacturer="ianz56"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="c9d2f5e6-7a4b-4b2a-9e8d-1f3a5c7b9d01"
+           Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Gracefully close running ntfy-client.exe before upgrade or uninstall -->
+    <util:CloseApplication Id="CloseNtfyClient"
+                           Target="ntfy-client.exe"
+                           CloseMessage="yes"
+                           RebootPrompt="no" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="ntfy Client">
+        <Component Id="MainExecutable" Guid="a1b2c3d4-5e6f-4789-9abc-def012345678">
+          <File Id="NtfyClientExe"
+                Source="$(var.BinPath)"
+                Name="ntfy-client.exe"
+                KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="ntfy Client">
+        <Component Id="StartMenuShortcutComponent" Guid="b2c3d4e5-6f70-489a-abcd-ef0123456789">
+          <Shortcut Id="ApplicationStartMenuShortcut"
+                    Name="ntfy Client"
+                    Description="ntfy desktop notification client"
+                    Target="[INSTALLFOLDER]ntfy-client.exe"
+                    WorkingDirectory="INSTALLFOLDER">
+            <ShortcutProperty Key="System.AppUserModel.ID" Value="ntfy-client" />
+          </Shortcut>
+          <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
+          <RegistryValue Root="HKCU"
+                         Key="Software\ianz56\ntfy-client"
+                         Name="installed"
+                         Type="integer"
+                         Value="1"
+                         KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="ProductFeature" Title="ntfy Client" Level="1">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="StartMenuShortcutComponent" />
+    </Feature>
+  </Package>
+</Wix>
