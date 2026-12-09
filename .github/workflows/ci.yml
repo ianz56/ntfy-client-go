@@ -95,7 +95,7 @@ jobs:
           file /tmp/ntfy-client-amd64 /tmp/ntfy-client-arm64
           lipo -create -output "$APP_EXECUTABLE" /tmp/ntfy-client-amd64 /tmp/ntfy-client-arm64
           lipo -info "$APP_EXECUTABLE"
-          lipo -verify_arch x86_64 arm64 "$APP_EXECUTABLE"
+          lipo "$APP_EXECUTABLE" -verify_arch x86_64 arm64
           chmod +x "$APP_EXECUTABLE"
 
           cp packaging/macos/ntfy-client.icns "$APP_BUNDLE/Contents/Resources/ntfy-client.icns"
