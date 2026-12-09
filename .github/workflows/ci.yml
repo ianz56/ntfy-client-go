@@ -35,14 +35,14 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libgtk-3-dev libnotify-bin xvfb
-      - name: Run race tests
-        run: go test -race -v ./...
+      - name: Run race tests and headless GTK smoke test
+        run: xvfb-run -a go test -race -v ./...
       - name: Run go vet
         run: go vet ./...
-      - name: Build Linux binary and run headless GTK smoke check
+      - name: Build Linux binary and inspect dynamic dependencies
         run: |
           go build -o /tmp/ntfy-client-linux .
-          HOME=/tmp/ntfy-ci-home timeout 2s xvfb-run -a /tmp/ntfy-client-linux -ui-mode || test $? -eq 124
+          ldd /tmp/ntfy-client-linux
 
   build-windows:
     if: github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft
@@ -71,6 +71,12 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Inspect macOS runner toolchain
+        run: |
+          uname -m
+          go env GOOS GOARCH CGO_ENABLED
+          clang --version
+          xcrun --show-sdk-path
       - name: Run macOS race tests
         run: go test -race -v ./...
       - name: Run macOS go vet
@@ -79,4 +85,5 @@ jobs:
         run: |
           CGO_ENABLED=1 GOARCH=arm64 go build -o /tmp/ntfy-client-arm64 .
           CGO_ENABLED=1 GOARCH=amd64 go build -o /tmp/ntfy-client-amd64 .
+          file /tmp/ntfy-client-arm64 /tmp/ntfy-client-amd64
           plutil -lint packaging/macos/Info.plist

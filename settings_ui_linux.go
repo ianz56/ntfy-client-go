@@ -158,7 +158,15 @@ static void on_save_clicked(GtkWidget *widget, gpointer data) {
     gtk_window_close(GTK_WINDOW(ui->window));
 }
 
-static int run_gtk_settings_dialog(const CSubscription *items, int count, int initial_autorun, const void *icon_data, int icon_len, char **out_json, int *out_autorun) {
+static gboolean smoke_close_cb(gpointer data) {
+    GtkWidget *win = (GtkWidget*)data;
+    if (win) {
+        gtk_window_close(GTK_WINDOW(win));
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static int run_gtk_settings_dialog(const CSubscription *items, int count, int initial_autorun, const void *icon_data, int icon_len, int auto_close_ms, char **out_json, int *out_autorun) {
     if (!gtk_init_check(NULL, NULL)) {
         return -1;
     }
@@ -257,6 +265,9 @@ static int run_gtk_settings_dialog(const CSubscription *items, int count, int in
     gtk_box_pack_start(GTK_BOX(main_box), bottom_box, FALSE, FALSE, 0);
 
     gtk_widget_show_all(ui.window);
+    if (auto_close_ms > 0) {
+        g_timeout_add((guint)auto_close_ms, smoke_close_cb, ui.window);
+    }
     gtk_main();
 
     if (ui.saved) {
@@ -333,6 +344,7 @@ func openSettingsWindow() {
 		cAutoRun,
 		iconPtr,
 		C.int(len(iconBytes)),
+		0,
 		&outJSON,
 		&outAutoRun,
 	)
@@ -366,4 +378,26 @@ func openSettingsWindow() {
 			}
 		}
 	}
+}
+
+func smokeTestGTKSettingsWindow() int {
+	var outJSON *C.char
+	var outAutoRun C.int
+	item := C.CSubscription{
+		server: C.CString("https://ntfy.sh"),
+		topic:  C.CString("smoke-test"),
+	}
+	defer func() {
+		C.free(unsafe.Pointer(item.server))
+		C.free(unsafe.Pointer(item.topic))
+	}()
+	var iconPtr unsafe.Pointer
+	if len(iconBytes) > 0 {
+		iconPtr = unsafe.Pointer(&iconBytes[0])
+	}
+	res := C.run_gtk_settings_dialog(&item, 1, 0, iconPtr, C.int(len(iconBytes)), 50, &outJSON, &outAutoRun)
+	if outJSON != nil {
+		C.free(unsafe.Pointer(outJSON))
+	}
+	return int(res)
 }
