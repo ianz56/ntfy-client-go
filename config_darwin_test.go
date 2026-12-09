@@ -24,10 +24,13 @@ func TestDarwinLaunchAgentLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	launchctl := filepath.Join(binDir, "launchctl")
-	if err := os.WriteFile(launchctl, []byte("#!/bin/sh\\nexit 0\\n"), 0755); err != nil {
+	if err := os.WriteFile(launchctl, []byte(`#!/bin/sh
+exit 0
+`), 0755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
 	unrelated := filepath.Join(agentsDir, "com.example.other.plist")
 	if err := os.WriteFile(unrelated, []byte("<plist/>"), 0644); err != nil {
 		t.Fatal(err)
@@ -63,17 +66,16 @@ func TestDarwinLaunchAgentLifecycle(t *testing.T) {
 		t.Fatal("expected autorun not to be registered after RemoveAutoRun")
 	}
 
-	// Idempotent second removal
+	// Idempotent second removal.
 	if err := RemoveAutoRun(); err != nil {
 		t.Fatalf("second RemoveAutoRun failed: %v", err)
 	}
 
-	// Unrelated plist must remain intact
+	// Unrelated plist must remain intact.
 	if _, err := os.Stat(unrelated); err != nil {
 		t.Fatalf("unrelated plist should not be removed: %v", err)
 	}
 }
-
 
 func TestSaveConfigAndSetupAutoRunReportsBootstrapFailure(t *testing.T) {
 	tmpHome := t.TempDir()
@@ -84,7 +86,10 @@ func TestSaveConfigAndSetupAutoRunReportsBootstrapFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	launchctl := filepath.Join(binDir, "launchctl")
-	script := "#!/bin/sh\\nif [ \\"$1\\" = \\"bootstrap\\" ]; then exit 17; fi\\nexit 0\\n"
+	script := `#!/bin/sh
+if [ "$1" = "bootstrap" ]; then exit 17; fi
+exit 0
+`
 	if err := os.WriteFile(launchctl, []byte(script), 0755); err != nil {
 		t.Fatal(err)
 	}
