@@ -69,9 +69,17 @@ func main() {
 		fmt.Println("Successfully configured to run automatically on system startup.")
 	}
 
-	// Auto-register startup on first run
+	// Initialize AppKit and the menu bar before sending notifications or starting
+	// subscription workers. UserNotifications can otherwise be requested too early.
+	tray := systray.New()
+	tray.SetIcon(iconBytes)
+	tray.SetTooltip("ntfy Client Manager")
+
+	// Auto-register startup on first run.
 	if !IsAutoRunRegistered() {
-		if err := SaveConfigAndSetupAutoRun(); err == nil {
+		if err := SaveConfigAndSetupAutoRun(); err != nil {
+			log.Printf("Failed to configure automatic startup: %v", err)
+		} else {
 			_ = ShowNotification("AutoRun Configured", "Successfully installed to automatically run on system startup.", "")
 		}
 	}
@@ -107,10 +115,6 @@ func main() {
 	} else {
 		log.Printf("Warning: Config watcher disabled: %v", err)
 	}
-
-	tray := systray.New()
-	tray.SetIcon(iconBytes)
-	tray.SetTooltip("ntfy Client Manager")
 
 	var shutdownOnce sync.Once
 	shutdown := func() {
